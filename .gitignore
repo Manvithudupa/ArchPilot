@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.archipilot/
+.smoke-local/
+.DS_Store

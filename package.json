@@ -1,0 +1,55 @@
+{
+  "name": "archpilot",
+  "version": "0.1.0",
+  "description": "Repository intelligence and context generation for AI coding agents.",
+  "type": "module",
+  "bin": {
+    "archpilot": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "context",
+    "architecture",
+    "cli",
+    "repository"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "build": "tsup",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.4.1",
+    "chalk": "^5.3.0",
+    "commander": "^12.1.0",
+    "picomatch": "^4.0.2"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.10.2",
+    "@types/picomatch": "^3.0.2",
+    "tsup": "^8.3.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "esbuild@0.27.2": true,
+    "esbuild@0.28.2": true
+  }
+}
