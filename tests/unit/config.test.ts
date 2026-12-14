@@ -15,12 +15,20 @@ describe("configuration", () => {
   it("provides the documented defaults", () => {
     const config = createDefaultConfig();
     expect(config.version).toBe(1);
-    expect(config.include).toEqual(["src/**", "app/**", "lib/**", "packages/**", "tests/**", "test/**"]);
+    expect(config.include).toEqual([
+      "src/**",
+      "app/**",
+      "lib/**",
+      "packages/**",
+      "tests/**",
+      "test/**",
+    ]);
     expect(config.ignore).toContain("node_modules/**");
-    expect(config.ignore).toContain(".archipilot/**");
+    expect(config.ignore).toContain(".archpilot/**");
     expect(config.maxFileSizeKb).toBe(500);
     expect(config.provider.name).toBe("none");
-    expect(config.output).toEqual({ writeAgentsFile: true, maxContextFiles: 20 });
+    expect(config.output).toEqual({ writeAgentsFile: false, maxContextFiles: 20 });
+    expect(config.ranking).toEqual({ minRelevanceScore: 3 });
   });
 
   it("accepts a valid configuration", () => {
@@ -48,6 +56,19 @@ describe("configuration", () => {
     const input2 = structuredClone(createDefaultConfig()) as unknown as Record<string, unknown>;
     input2.output = { writeAgentsFile: true, maxContextFiles: 0 };
     expect(() => validateConfig(input2)).toThrow(/maxContextFiles/);
+  });
+
+  it("rejects an invalid relevance threshold", () => {
+    const input = structuredClone(createDefaultConfig()) as unknown as Record<string, unknown>;
+    input.ranking = { minRelevanceScore: 0 };
+    expect(() => validateConfig(input)).toThrow(/minRelevanceScore/);
+  });
+
+  it("accepts an older configuration without a ranking section", () => {
+    const older = structuredClone(createDefaultConfig()) as unknown as Record<string, unknown>;
+    delete older.ranking;
+    const config = validateConfig(older);
+    expect(config.ranking.minRelevanceScore).toBe(3);
   });
 
   it("rejects a wrong schema version and empty include list", () => {

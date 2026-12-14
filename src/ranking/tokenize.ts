@@ -36,7 +36,17 @@ const STOP_WORDS = new Set([
 ]);
 
 const SYNONYM_GROUPS: string[][] = [
-  ["auth", "authentication", "authenticate", "login", "signin", "password", "passwordless", "session", "oauth"],
+  [
+    "auth",
+    "authentication",
+    "authenticate",
+    "login",
+    "signin",
+    "password",
+    "passwordless",
+    "session",
+    "oauth",
+  ],
   ["invite", "invitation", "invitations", "team", "teams", "member", "members"],
   ["payment", "payments", "billing", "invoice", "checkout", "subscription", "stripe"],
   ["test", "tests", "spec", "specs", "testing"],
@@ -45,6 +55,7 @@ const SYNONYM_GROUPS: string[][] = [
   ["ui", "component", "components", "page", "pages", "form", "button", "layout"],
   ["email", "emails", "mail", "notification", "notifications"],
   ["config", "configuration", "settings", "setup", "dependency", "dependencies"],
+  ["validation", "validate", "validator", "valid"],
 ];
 
 function normalizeWord(word: string): string {
@@ -52,7 +63,8 @@ function normalizeWord(word: string): string {
   if (value.endsWith("'s")) value = value.slice(0, -2);
   if (value.length > 4 && value.endsWith("ies")) value = `${value.slice(0, -3)}y`;
   else if (value.length > 4 && value.endsWith("ses")) value = value.slice(0, -2);
-  else if (value.length > 3 && value.endsWith("s") && !value.endsWith("ss")) value = value.slice(0, -1);
+  else if (value.length > 3 && value.endsWith("s") && !value.endsWith("ss"))
+    value = value.slice(0, -1);
   return value;
 }
 

@@ -1,5 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { archpilotPaths, createDefaultConfig, writeDefaultConfig } from "../config/config.js";
+import {
+  archpilotPaths,
+  createDefaultConfig,
+  findLegacyDirectory,
+  LEGACY_DIRECTORY_NAME,
+  legacyMigrationMessage,
+  writeDefaultConfig,
+} from "../config/config.js";
 import { createLogger, printJson } from "../output/logger.js";
 import { resolveRoot } from "./shared.js";
 import { toPosixPath } from "../utils/text.js";
@@ -19,6 +26,7 @@ export interface InitResult {
   skipped: string[];
   configPath: string;
   nextCommand: string;
+  migration?: { legacyDirectory: string; message: string };
 }
 
 const STARTER_GITIGNORE = `# Local ArchPilot index and generated output.
@@ -40,19 +48,19 @@ export function runInit(options: InitOptions): InitResult {
   if (existsSync(paths.config)) {
     if (options.force) {
       writeFileSync(paths.config, `${JSON.stringify(createDefaultConfig(), null, 2)}\n`, "utf8");
-      created.push(".archipilot/config.json");
+      created.push(".archpilot/config.json");
     } else {
-      skipped.push(".archipilot/config.json");
+      skipped.push(".archpilot/config.json");
     }
   } else {
     writeDefaultConfig(root);
-    created.push(".archipilot/config.json");
+    created.push(".archpilot/config.json");
   }
 
   for (const [relative, absolute] of [
-    [".archipilot/index/", paths.indexDir],
-    [".archipilot/generated/", paths.generatedDir],
-    [".archipilot/reports/", paths.reportsDir],
+    [".archpilot/index/", paths.indexDir],
+    [".archpilot/generated/", paths.generatedDir],
+    [".archpilot/reports/", paths.reportsDir],
   ] as const) {
     const existed = existsSync(absolute);
     mkdirSync(absolute, { recursive: true });
@@ -60,29 +68,26 @@ export function runInit(options: InitOptions): InitResult {
   }
 
   if (existsSync(paths.gitignore)) {
-    skipped.push(".archipilot/.gitignore");
+    skipped.push(".archpilot/.gitignore");
   } else {
     writeFileSync(paths.gitignore, STARTER_GITIGNORE, "utf8");
-    created.push(".archipilot/.gitignore");
+    created.push(".archpilot/.gitignore");
   }
 
-  // Never delete a user-owned configuration file. --force replaces only config.json.
-  try {
-    if (!existsSync(paths.config)) {
-      writeDefaultConfig(root);
-      created.push(".archipilot/config.json");
-    }
-  } catch {
-    // The earlier read/write already reports the useful error.
-  }
+  // Never delete or rename old user data. Only report it.
+  const legacy = findLegacyDirectory(root);
+  const migration = legacy
+    ? { legacyDirectory: LEGACY_DIRECTORY_NAME, message: legacyMigrationMessage() }
+    : undefined;
 
   const result: InitResult = {
     ok: true,
     root,
     created,
     skipped,
-    configPath: ".archipilot/config.json",
+    configPath: ".archpilot/config.json",
     nextCommand: "archpilot analyze",
+    ...(migration ? { migration } : {}),
   };
 
   if (options.json) {
@@ -91,20 +96,23 @@ export function runInit(options: InitOptions): InitResult {
   }
 
   logger.success("ArchPilot initialized in this repository.");
+  if (migration) logger.warn(`Warning: ${migration.message}`);
   for (const entry of created) {
     logger.info(`Created ${entry}`);
   }
   for (const entry of skipped) {
     logger.warn(`Kept existing ${entry} (use --force to replace the configuration).`);
   }
-  if (skipped.includes(".archipilot/config.json") && !options.force) {
+  if (skipped.includes(".archpilot/config.json") && !options.force) {
     logger.info("Existing configuration was preserved.");
   }
   logger.info("Run `archpilot analyze` to scan the project.");
   logger.debug(`Repository root: ${toPosixPath(root)}`);
   if (existsSync(paths.config)) {
     try {
-      const config = JSON.parse(readFileSync(paths.config, "utf8")) as { provider?: { name?: string } };
+      const config = JSON.parse(readFileSync(paths.config, "utf8")) as {
+        provider?: { name?: string };
+      };
       logger.debug(`Provider: ${config.provider?.name ?? "none"} (local only by default).`);
     } catch {
       // Broken config is reported by analyze with an actionable message.

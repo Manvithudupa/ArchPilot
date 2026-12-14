@@ -1,10 +1,19 @@
-import type { AgentRuleFile, EvidenceRule, ProjectSummary, RankedFile, RiskArea } from "../types.js";
+import type {
+  AgentRuleFile,
+  EvidenceRule,
+  ProjectSummary,
+  RankedFile,
+  RiskArea,
+} from "../types.js";
 import { inlineCode } from "./markdown.js";
 
 export interface ContextReportInput {
   task: string;
   summary: ProjectSummary;
   selected: RankedFile[];
+  possibleFiles: RankedFile[];
+  noStrongMatches: boolean;
+  minRelevanceScore: number;
   relatedTests: { path: string; reason: string }[];
   rules: EvidenceRule[];
   agentRules: AgentRuleFile[];
@@ -18,6 +27,29 @@ export interface ContextReportInput {
 
 function fenced(content: string): string[] {
   return ["````text", content.trim(), "````"];
+}
+
+function fileBlock(ranked: RankedFile, possible = false): string[] {
+  const lines = [`### ${inlineCode(ranked.file.relPath)}`, ""];
+  lines.push(`- Confidence: **${ranked.confidence}**`);
+  lines.push(`- Score: ${Math.round(ranked.score * 100) / 100}`);
+  lines.push(`- Relationship: ${ranked.relation}`);
+  lines.push(`- Role: ${ranked.file.role}`);
+  for (const reason of ranked.reasons.slice(0, 6)) {
+    lines.push(`- Why included: ${reason}`);
+  }
+  if (ranked.evidence.length > 0) {
+    lines.push(`- Evidence: ${ranked.evidence.slice(0, 8).map(inlineCode).join(", ")}`);
+  }
+  lines.push(`- Why it may be relevant: ${ranked.reasons.slice(0, 3).join("; ")}`);
+  if (possible) {
+    lines.push(
+      "- This file is a low-confidence suggestion for manual review, not a confirmed match.",
+    );
+  }
+  if (ranked.file.isTest) lines.push("- This is a test file.");
+  lines.push("");
+  return lines;
 }
 
 export function buildContextMarkdown(input: ContextReportInput): string {
@@ -48,23 +80,57 @@ export function buildContextMarkdown(input: ContextReportInput): string {
     `- Indexed source files: ${summary.fileCounts.source}`,
     `- Test files: ${summary.fileCounts.tests}`,
     "",
-    "## Relevant files",
-    "",
   );
 
+  if (input.noStrongMatches) {
+    lines.push(
+      "## Relevance result",
+      "",
+      "No strongly relevant files were found.",
+      "",
+      `ArchPilot uses a minimum relevance score of ${input.minRelevanceScore}. It does not present arbitrary source files as relevant.`,
+      "Inspect the repository manually, or describe the task with exact file names, symbols, route names, or package names.",
+      "",
+    );
+  }
+
+  lines.push("## Relevant files", "");
   if (input.selected.length === 0) {
-    lines.push("No relevant files were selected. Add source files or adjust `include` in `.archipilot/config.json`.", "");
+    lines.push("No files met the relevance threshold. No files were selected.", "");
   } else {
     for (const ranked of input.selected) {
-      lines.push(`### ${inlineCode(ranked.file.relPath)}`, "");
-      lines.push(`- Role: ${ranked.file.role}`);
-      for (const reason of ranked.reasons.slice(0, 4)) {
-        lines.push(`- Why included: ${reason}`);
-      }
-      if (ranked.file.isTest) lines.push("- This is a test file.");
-      lines.push("");
+      lines.push(...fileBlock(ranked));
     }
   }
+
+  if (input.possibleFiles.length > 0) {
+    lines.push(
+      "## Possible files for review (low confidence)",
+      "",
+      "These files scored below the relevance threshold. They are suggestions for manual review only.",
+      "",
+    );
+    for (const ranked of input.possibleFiles) {
+      lines.push(...fileBlock(ranked, true));
+    }
+  } else if (input.noStrongMatches) {
+    lines.push(
+      "## Possible files for review",
+      "",
+      "No files had any matching signal. ArchPilot did not fill this section with arbitrary files. Inspect the repository manually.",
+      "",
+    );
+  }
+
+  lines.push(
+    "## Ranking method",
+    "",
+    `- Minimum relevance score: ${input.minRelevanceScore}`,
+    "- Signals: exact path and file-name matches, tokens, symbols, exports, imports, related tests, directory roles, documentation references, dependencies, and recent Git changes.",
+    "- Ties are broken by repository-relative path, so output is stable.",
+    "- A source file does not receive relevance only because it is a source file.",
+    "",
+  );
 
   lines.push("## Relevant exported symbols", "");
   let symbolCount = 0;
@@ -83,7 +149,9 @@ export function buildContextMarkdown(input: ContextReportInput): string {
   lines.push(
     ...(input.reusePatterns.length > 0
       ? input.reusePatterns.map((pattern) => `- ${pattern}`)
-      : ["- No shared helper exports were detected. Check existing utilities before you add new ones."]),
+      : [
+          "- No shared helper exports were detected. Check existing utilities before you add new ones.",
+        ]),
     "",
   );
 
@@ -92,7 +160,9 @@ export function buildContextMarkdown(input: ContextReportInput): string {
     lines.push(
       ...input.rules.slice(0, 15).map((rule) => {
         const evidence =
-          rule.evidence.length > 0 ? ` (evidence: ${rule.evidence.map(inlineCode).join(", ")})` : "";
+          rule.evidence.length > 0
+            ? ` (evidence: ${rule.evidence.map(inlineCode).join(", ")})`
+            : "";
         return `- ${rule.text}${evidence}`;
       }),
     );
@@ -126,7 +196,9 @@ export function buildContextMarkdown(input: ContextReportInput): string {
       lines.push(`- **${area.label}**: ${area.paths.slice(0, 4).map(inlineCode).join(", ")}`);
     }
   } else {
-    lines.push("- No high-risk areas were detected by path heuristics. Review access control, data, and configuration changes manually.");
+    lines.push(
+      "- No high-risk areas were detected by path heuristics. Review access control, data, and configuration changes manually.",
+    );
   }
   lines.push("");
 
@@ -147,11 +219,19 @@ export function buildContextMarkdown(input: ContextReportInput): string {
 
   const readList =
     input.selected.length > 0
-      ? input.selected.map((ranked) => `- ${inlineCode(ranked.file.relPath)} (${ranked.file.role})`).join("\n")
-      : "- No files were selected. Inspect the repository structure first.";
+      ? input.selected
+          .map(
+            (ranked) =>
+              `- ${inlineCode(ranked.file.relPath)} (${ranked.file.role}, confidence: ${ranked.confidence}, score: ${Math.round(ranked.score * 100) / 100})`,
+          )
+          .join("\n")
+      : "- No strongly relevant files were found. Inspect the repository structure first.";
   const ruleList =
     input.rules.length > 0
-      ? input.rules.slice(0, 12).map((rule) => `- ${rule.text}`).join("\n")
+      ? input.rules
+          .slice(0, 12)
+          .map((rule) => `- ${rule.text}`)
+          .join("\n")
       : "- Follow the existing code patterns.";
   const protectedList =
     input.protectedFiles.length > 0

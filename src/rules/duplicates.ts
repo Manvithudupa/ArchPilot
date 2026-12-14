@@ -30,7 +30,11 @@ export function findDuplicateFileNames(files: FileRecord[]): DuplicateUtility[] 
   const names = new Map<string, string[]>();
   for (const file of files) {
     if (file.isTest) continue;
-    if (["index", "package", "__init__", "main", "mod", "route"].includes(sourceBaseName(file.relPath))) {
+    if (
+      ["index", "package", "__init__", "main", "mod", "route"].includes(
+        sourceBaseName(file.relPath),
+      )
+    ) {
       continue;
     }
     if (file.role === "documentation" || file.role === "manifest") continue;

@@ -3,6 +3,7 @@ import { CliError } from "../errors.js";
 import { createLogger, printJson } from "../output/logger.js";
 import { baseName } from "../parsers/language.js";
 import { findRelatedTests, rankFiles } from "../ranking/rank.js";
+import { selectRelevantFiles } from "../ranking/select.js";
 import { tokenizeTask } from "../ranking/tokenize.js";
 import { buildPlanMarkdown } from "../reports/plan.js";
 import { findDuplicateUtilities } from "../rules/duplicates.js";
@@ -11,10 +12,10 @@ import type { ProjectSummary, RankedFile } from "../types.js";
 import { slugify } from "../utils/slug.js";
 import { toPosixPath } from "../utils/text.js";
 import {
-  backfillRelevantFiles,
   buildImplementationSequence,
   buildReusePatterns,
   selectRiskAreas,
+  type ContextFileResult,
 } from "./context.js";
 import {
   openProject,
@@ -29,6 +30,7 @@ export interface PlanOptions {
   task: string;
   maxFiles?: string;
   stdout?: boolean;
+  includeLowConfidence?: boolean;
   json?: boolean;
   color?: boolean;
   verbose?: boolean;
@@ -39,7 +41,10 @@ export interface PlanResult {
   task: string;
   outputPath: string | null;
   intent: string;
-  likelyFiles: { path: string; role: string; score: number; reasons: string[] }[];
+  likelyFiles: ContextFileResult[];
+  possibleFiles: ContextFileResult[];
+  noStrongMatches: boolean;
+  minRelevanceScore: number;
   reviewFiles: string[];
   relatedTests: string[];
   configFiles: string[];
@@ -49,7 +54,22 @@ export interface PlanResult {
   sourceFilesModified: false;
 }
 
-function findReviewFiles(files: ReturnType<typeof openProject>["files"], selected: RankedFile[]): string[] {
+function toFileResult(entry: RankedFile): ContextFileResult {
+  return {
+    path: entry.file.relPath,
+    role: entry.file.role,
+    score: Math.round(entry.score * 100) / 100,
+    confidence: entry.confidence,
+    relation: entry.relation,
+    reasons: entry.reasons,
+    evidence: entry.evidence,
+  };
+}
+
+function findReviewFiles(
+  files: ReturnType<typeof openProject>["files"],
+  selected: RankedFile[],
+): string[] {
   const selectedBases = new Set(
     selected.map((entry) => baseName(entry.file.relPath).replace(/\.[^.]+$/, "")),
   );
@@ -59,8 +79,15 @@ function findReviewFiles(files: ReturnType<typeof openProject>["files"], selecte
     if (selectedPaths.has(file.relPath) || file.isTest) continue;
     if (
       file.imports.some((specifier) => {
-        const base = specifier.split("/").pop()?.replace(/\.[^.]+$/, "") ?? "";
-        return selectedBases.has(base) || selected.some((entry) => specifier.includes(entry.file.relPath));
+        const base =
+          specifier
+            .split("/")
+            .pop()
+            ?.replace(/\.[^.]+$/, "") ?? "";
+        return (
+          selectedBases.has(base) ||
+          selected.some((entry) => specifier.includes(entry.file.relPath))
+        );
       })
     ) {
       review.add(file.relPath);
@@ -84,7 +111,7 @@ function findConfigFiles(
       const lower = file.relPath.toLowerCase();
       const tokenMatch = [...terms.tokens].some((token) => lower.includes(token));
       const directoryMatch = selectedDirs.has(file.relPath.split("/").slice(0, 2).join("/"));
-      return tokenMatch || directoryMatch || file.role === "model";
+      return tokenMatch || directoryMatch;
     })
     .map((file) => file.relPath);
   return [...new Set([...summary.manifests, ...candidates])].sort().slice(0, 8);
@@ -95,6 +122,7 @@ export function runPlan(options: PlanOptions): PlanResult {
   const task = options.task.trim();
   if (!task) {
     throw new CliError("A task description is required.", {
+      exitCode: 2,
       hint: 'Example: archpilot plan "Refactor the payment service"',
     });
   }
@@ -102,17 +130,19 @@ export function runPlan(options: PlanOptions): PlanResult {
   const project = openProject(options.cwd);
   try {
     const maxFiles = requestedMax ?? project.config.output.maxContextFiles;
+    const minScore = project.config.ranking.minRelevanceScore;
     const terms = tokenizeTask(task);
     const ranked = rankFiles(project.files, terms, {
       recentFiles: project.summary.git.recentFiles,
       frameworks: project.summary.frameworks,
+      minRelevanceScore: minScore,
     });
-    const { selected: likelyFiles } = backfillRelevantFiles(
-      ranked,
-      project.files,
-      project.summary,
+    const selection = selectRelevantFiles(ranked, {
       maxFiles,
-    );
+      minScore,
+      includeLowConfidence: options.includeLowConfidence === true,
+    });
+    const likelyFiles = selection.selected;
     const related = findRelatedTests(
       likelyFiles.map((entry) => entry.file),
       project.files,
@@ -121,9 +151,7 @@ export function runPlan(options: PlanOptions): PlanResult {
     );
     const reviewFiles = findReviewFiles(project.files, likelyFiles);
     const configFiles = findConfigFiles(project.summary, project.files, terms, likelyFiles);
-    const duplicates = [
-      ...findDuplicateUtilities(project.files),
-    ];
+    const duplicates = [...findDuplicateUtilities(project.files)];
     const riskAreas = selectRiskAreas(project.summary, terms, likelyFiles);
     const protectedFiles = selectProtectedFiles(project.summary, project.files);
     const verification = verificationCommands(project.summary);
@@ -136,6 +164,9 @@ export function runPlan(options: PlanOptions): PlanResult {
       terms: [...terms.tokens],
       summary: project.summary,
       likelyFiles,
+      possibleFiles: selection.possibleFiles,
+      noStrongMatches: selection.noStrongMatches,
+      minRelevanceScore: minScore,
       reviewFiles,
       relatedTests: related.files.map((file) => ({
         path: file.relPath,
@@ -152,7 +183,7 @@ export function runPlan(options: PlanOptions): PlanResult {
 
     const outputPath = options.stdout
       ? null
-      : toPosixPath(join(".archipilot", "generated", `plan-${slugify(task)}.md`));
+      : toPosixPath(join(".archpilot", "generated", `plan-${slugify(task)}.md`));
     if (!options.stdout) {
       writeGeneratedFile(join(project.root, outputPath as string), markdown);
     }
@@ -163,12 +194,10 @@ export function runPlan(options: PlanOptions): PlanResult {
       task: safeTask,
       outputPath,
       intent: terms.intent,
-      likelyFiles: likelyFiles.map((entry) => ({
-        path: entry.file.relPath,
-        role: entry.file.role,
-        score: Math.round(entry.score * 100) / 100,
-        reasons: entry.reasons,
-      })),
+      likelyFiles: likelyFiles.map(toFileResult),
+      possibleFiles: selection.possibleFiles.map(toFileResult),
+      noStrongMatches: selection.noStrongMatches,
+      minRelevanceScore: minScore,
       reviewFiles,
       relatedTests: related.files.map((file) => file.relPath),
       configFiles,
@@ -187,20 +216,29 @@ export function runPlan(options: PlanOptions): PlanResult {
       return result;
     }
 
-    logger.success("Change impact plan generated.");
+    logger.success(
+      selection.noStrongMatches
+        ? "No strongly relevant files were found."
+        : "Change impact plan generated.",
+    );
     logger.info("");
     logger.info(`Task: ${safeTask}`);
     logger.info(`Estimated intent: ${terms.intent}`);
-    logger.info(`Likely affected files: ${likelyFiles.length}`);
+    logger.info(`Likely affected files: ${likelyFiles.length} (estimates)`);
+    logger.info(`Possible files for review: ${selection.possibleFiles.length} (low confidence)`);
     logger.info(`Related tests: ${related.files.length}`);
-    logger.info(`Risk areas: ${riskAreas.length > 0 ? riskAreas.map((area) => area.label).join(", ") : "none detected"}`);
+    logger.info(
+      `Risk areas: ${riskAreas.length > 0 ? riskAreas.map((area) => area.label).join(", ") : "none detected"}`,
+    );
     logger.info(`Duplicated utility names: ${duplicates.length}`);
     logger.info("");
     logger.info(`Written to: ${outputPath}`);
     logger.info("No source files were modified.");
+    logger.info(`Relevance threshold: ${minScore}`);
     if (reusePatterns.length > 0) {
       logger.debug(`Reuse candidates: ${reusePatterns.length}`);
     }
+    if (selection.note) logger.warn(`Note: ${selection.note}`);
     return result;
   } finally {
     project.index.close();

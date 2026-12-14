@@ -14,7 +14,7 @@ export class CliError extends Error {
   constructor(message: string, options: CliErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "CliError";
-    this.exitCode = options.exitCode ?? 1;
+    this.exitCode = options.exitCode ?? 3;
     this.hint = options.hint;
   }
 }

@@ -47,6 +47,9 @@ describe("task ranking", () => {
     expect(ranked[0]?.score).toBeGreaterThan(ranked[1]?.score ?? 0);
     expect(ranked[0]?.reasons.length).toBeGreaterThan(0);
     expect(ranked[0]?.reasons.join(" ")).toMatch(/invitation|invite|team/i);
+    expect(ranked[0]?.confidence).toMatch(/high|medium/);
+    expect(ranked[0]?.evidence.length).toBeGreaterThan(0);
+    expect(ranked[0]?.relation).toBe("direct");
   });
 
   it("uses synonyms such as login and authentication", () => {
@@ -74,5 +77,14 @@ describe("task ranking", () => {
   it("boosts test files when the task asks for tests", () => {
     const ranked = rankFiles(files, tokenizeTask("Add tests for invitations"));
     expect(ranked[0]?.file.relPath).toBe("tests/invitation-service.test.ts");
+  });
+
+  it("keeps generic role words from making every service relevant", () => {
+    const terms = tokenizeTask("Refactor the payment service");
+    const ranked = rankFiles(files, terms);
+    const auth = ranked.find((entry) => entry.file.relPath === authService.relPath);
+    expect(ranked[0]?.file.relPath).toBe("src/services/payment-service.ts");
+    expect(auth?.score).toBeLessThan(terms.tokens.size);
+    expect(auth?.reasons.join(" ")).not.toMatch(/role "service" is relevant/i);
   });
 });

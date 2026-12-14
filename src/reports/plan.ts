@@ -8,6 +8,9 @@ export interface PlanReportInput {
   terms: string[];
   summary: ProjectSummary;
   likelyFiles: RankedFile[];
+  possibleFiles: RankedFile[];
+  noStrongMatches: boolean;
+  minRelevanceScore: number;
   reviewFiles: string[];
   relatedTests: { path: string; reason: string }[];
   configFiles: string[];
@@ -37,15 +40,40 @@ export function buildPlanMarkdown(input: PlanReportInput): string {
   ];
 
   if (input.likelyFiles.length === 0) {
-    lines.push("- No likely files were identified. Review the repository structure manually.", "");
+    lines.push(
+      "No strongly relevant files were found for this task.",
+      "",
+      `ArchPilot uses a minimum relevance score of ${input.minRelevanceScore}. It does not fill the plan with arbitrary source files.`,
+      "Inspect the repository manually, or describe the task with exact file names, symbols, or route names.",
+      "",
+    );
   } else {
     for (const ranked of input.likelyFiles) {
-      lines.push(`- ${inlineCode(ranked.file.relPath)} (${ranked.file.role})`);
-      for (const reason of ranked.reasons.slice(0, 3)) {
+      lines.push(
+        `- ${inlineCode(ranked.file.relPath)} (${ranked.file.role}; confidence: ${ranked.confidence}; score: ${Math.round(ranked.score * 100) / 100}; ${ranked.relation})`,
+      );
+      for (const reason of ranked.reasons.slice(0, 4)) {
         lines.push(`  - ${reason}`);
+      }
+      if (ranked.evidence.length > 0) {
+        lines.push(`  - Evidence: ${ranked.evidence.slice(0, 6).map(inlineCode).join(", ")}`);
       }
     }
     lines.push("");
+  }
+
+  if (input.possibleFiles.length > 0) {
+    lines.push(
+      "## Possible files for review (low confidence)",
+      "",
+      "These files scored below the relevance threshold. They are suggestions for manual review only.",
+      "",
+      ...input.possibleFiles.flatMap((ranked) => [
+        `- ${inlineCode(ranked.file.relPath)} (${ranked.file.role}; confidence: low; score: ${Math.round(ranked.score * 100) / 100})`,
+        ...ranked.reasons.slice(0, 3).map((reason) => `  - ${reason}`),
+      ]),
+      "",
+    );
   }
 
   lines.push(
@@ -91,7 +119,9 @@ export function buildPlanMarkdown(input: PlanReportInput): string {
       ? input.riskAreas.map(
           (area) => `- **${area.label}**: ${area.paths.slice(0, 4).map(inlineCode).join(", ")}`,
         )
-      : ["- No high-risk areas were detected by path heuristics. Review access, data, and configuration changes manually."]),
+      : [
+          "- No high-risk areas were detected by path heuristics. Review access, data, and configuration changes manually.",
+        ]),
     "",
     "## Suggested implementation sequence",
     "",
@@ -108,6 +138,7 @@ export function buildPlanMarkdown(input: PlanReportInput): string {
     "## Limits of this plan",
     "",
     "- File selection is based on names, paths, symbols, imports, and local text matches.",
+    "- Confidence is a heuristic label, not a probability. Low-confidence files need manual review.",
     "- ArchPilot did not execute tests, trace runtime behavior, or inspect rendered output.",
     "- Treat all impact estimates as a starting point for human review, not as proof of impact.",
     "",

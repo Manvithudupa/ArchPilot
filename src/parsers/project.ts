@@ -33,7 +33,9 @@ function readJson(path: string): Record<string, unknown> | null {
   if (content === null) return null;
   try {
     const parsed: unknown = JSON.parse(content);
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   }
@@ -91,10 +93,16 @@ function collectNodePackage(
     }
   }
   const fieldManager = typeof parsed.packageManager === "string" ? parsed.packageManager : null;
-  return { isRoot, packageManagerField: isRoot ? fieldManager ?? packageManagerField : packageManagerField };
+  return {
+    isRoot,
+    packageManagerField: isRoot ? (fieldManager ?? packageManagerField) : packageManagerField,
+  };
 }
 
-function detectPython(root: string, dependencies: Map<string, DependencyInfo>): { manifests: string[]; notes: string[] } {
+function detectPython(
+  root: string,
+  dependencies: Map<string, DependencyInfo>,
+): { manifests: string[]; notes: string[] } {
   const manifests: string[] = [];
   const notes: string[] = [];
   const pyproject = readText(join(root, "pyproject.toml"));
@@ -133,7 +141,9 @@ function detectPython(root: string, dependencies: Map<string, DependencyInfo>): 
   const setupPy = readText(join(root, "setup.py"));
   if (setupPy !== null) {
     manifests.push("setup.py");
-    for (const match of setupPy.matchAll(/["']([A-Za-z0-9_.-]{2,})(?:\[[^\]]*\])?\s*(?:[<>=!~][^"']*)?["']/g)) {
+    for (const match of setupPy.matchAll(
+      /["']([A-Za-z0-9_.-]{2,})(?:\[[^\]]*\])?\s*(?:[<>=!~][^"']*)?["']/g,
+    )) {
       const name = match[1];
       if (!name) continue;
       dependencies.set(name.toLowerCase(), {
@@ -150,7 +160,11 @@ function detectPython(root: string, dependencies: Map<string, DependencyInfo>): 
   return { manifests, notes };
 }
 
-function detectGo(root: string): { manifests: string[]; dependencies: DependencyInfo[]; moduleName: string | null } {
+function detectGo(root: string): {
+  manifests: string[];
+  dependencies: DependencyInfo[];
+  moduleName: string | null;
+} {
   const manifestPath = join(root, "go.mod");
   const content = readText(manifestPath);
   if (content === null) return { manifests: [], dependencies: [], moduleName: null };
@@ -273,23 +287,31 @@ export function detectProject(root: string, knownFiles: string[] = []): ProjectD
     if (existsSync(join(root, file))) frameworks.add(framework);
   }
   for (const [name, framework] of Object.entries(NODE_FRAMEWORK_DEPENDENCIES)) {
-    if (["Vitest", "Jest"].includes(framework) && dependencies.has(name)) testFrameworks.add(framework);
+    if (["Vitest", "Jest"].includes(framework) && dependencies.has(name))
+      testFrameworks.add(framework);
   }
   for (const [name, framework] of Object.entries(PYTHON_FRAMEWORK_DEPENDENCIES)) {
     if (framework === "Pytest" && dependencies.has(name)) testFrameworks.add(framework);
   }
   if (go.manifests.length > 0) testFrameworks.add("Go test");
   if (testFrameworks.size === 0) {
-    if (dependencies.has("vitest") || existsSync(join(root, "vitest.config.ts"))) testFrameworks.add("Vitest");
-    if (dependencies.has("jest") || existsSync(join(root, "jest.config.ts"))) testFrameworks.add("Jest");
-    if (dependencies.has("pytest") || existsSync(join(root, "pytest.ini"))) testFrameworks.add("Pytest");
+    if (dependencies.has("vitest") || existsSync(join(root, "vitest.config.ts")))
+      testFrameworks.add("Vitest");
+    if (dependencies.has("jest") || existsSync(join(root, "jest.config.ts")))
+      testFrameworks.add("Jest");
+    if (dependencies.has("pytest") || existsSync(join(root, "pytest.ini")))
+      testFrameworks.add("Pytest");
   }
 
   const tsconfig = readLooseJson(join(root, "tsconfig.json"));
   let tsconfigStrict = false;
   if (tsconfig) {
     const options = tsconfig.compilerOptions;
-    if (options && typeof options === "object" && (options as Record<string, unknown>).strict === true) {
+    if (
+      options &&
+      typeof options === "object" &&
+      (options as Record<string, unknown>).strict === true
+    ) {
       tsconfigStrict = true;
     }
   }
@@ -335,16 +357,23 @@ export function detectProject(root: string, knownFiles: string[] = []): ProjectD
     else if (testFrameworks.has("Go test")) commands.test = "go test ./...";
   }
   if (!commands.lint) {
-    if (hasEslint) commands.lint = packageManager ? runExec(packageManager, "eslint", ".") : "npx eslint .";
+    if (hasEslint)
+      commands.lint = packageManager ? runExec(packageManager, "eslint", ".") : "npx eslint .";
     else if (dependencies.has("ruff")) commands.lint = "ruff check .";
     else if (go.manifests.length > 0) commands.lint = "go vet ./...";
   }
   if (!commands.typecheck) {
-    if (tsconfig) commands.typecheck = packageManager ? runExec(packageManager, "tsc", "--noEmit") : "npx tsc --noEmit";
+    if (tsconfig)
+      commands.typecheck = packageManager
+        ? runExec(packageManager, "tsc", "--noEmit")
+        : "npx tsc --noEmit";
     else if (dependencies.has("mypy")) commands.typecheck = "mypy .";
   }
   if (!commands.format) {
-    if (hasPrettier) commands.format = packageManager ? runExec(packageManager, "prettier", "--write .") : "npx prettier --write .";
+    if (hasPrettier)
+      commands.format = packageManager
+        ? runExec(packageManager, "prettier", "--write .")
+        : "npx prettier --write .";
     else if (dependencies.has("ruff")) commands.format = "ruff format .";
     else if (go.manifests.length > 0) commands.format = "gofmt -w .";
   }

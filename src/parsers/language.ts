@@ -214,7 +214,9 @@ export function detectRole(relPath: string): FileRole {
   if (isConfigFile(relPath)) return "config";
 
   if (
-    segments.some((segment) => ["api", "routes", "route", "controllers", "handlers"].includes(segment)) ||
+    segments.some((segment) =>
+      ["api", "routes", "route", "controllers", "handlers"].includes(segment),
+    ) ||
     /(?:^|\/)route\.[cm]?[jt]sx?$/.test(lower) ||
     /\.(?:controller|router)\.[cm]?[jt]sx?$/.test(name) ||
     /(?:^|\/)pages\/api\//.test(lower)
@@ -223,7 +225,9 @@ export function detectRole(relPath: string): FileRole {
   }
 
   if (
-    segments.some((segment) => ["services", "service", "use-cases", "usecases"].includes(segment)) ||
+    segments.some((segment) =>
+      ["services", "service", "use-cases", "usecases"].includes(segment),
+    ) ||
     /(?:^|[.-])service\.[cm]?[jt]sx?$/.test(name) ||
     /_service\.py$/.test(name)
   ) {
@@ -231,7 +235,9 @@ export function detectRole(relPath: string): FileRole {
   }
 
   if (
-    segments.some((segment) => ["models", "model", "entities", "schemas", "schema"].includes(segment)) ||
+    segments.some((segment) =>
+      ["models", "model", "entities", "schemas", "schema"].includes(segment),
+    ) ||
     /(?:^|[.-])model\.[cm]?[jt]sx?$/.test(name) ||
     name === "schema.prisma" ||
     /_model\.py$/.test(name)
@@ -247,7 +253,8 @@ export function detectRole(relPath: string): FileRole {
   }
 
   if (segments.some((segment) => ["prisma", "migrations"].includes(segment))) return "model";
-  if (name === "manage.py" || name.includes(".config.") || name.endsWith(".config.mjs")) return "config";
+  if (name === "manage.py" || name.includes(".config.") || name.endsWith(".config.mjs"))
+    return "config";
 
   return isSupportedSourcePath(relPath) ? "source" : "unknown";
 }

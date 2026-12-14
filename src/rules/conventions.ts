@@ -35,14 +35,24 @@ export function detectNamingStyle(files: FileRecord[]): {
     counts.set(style, current);
   }
 
-  const ranked = [...counts.values()].sort((a, b) => b.count - a.count || a.style.localeCompare(b.style));
+  const ranked = [...counts.values()].sort(
+    (a, b) => b.count - a.count || a.style.localeCompare(b.style),
+  );
   const best = ranked[0];
   if (!best) return { style: "not detected", evidence: [] };
   return { style: best.style, evidence: best.examples };
 }
 
-function topFiles(files: FileRecord[], predicate: (file: FileRecord) => boolean, cap = 3): string[] {
-  return files.filter(predicate).map((file) => file.relPath).sort().slice(0, cap);
+function topFiles(
+  files: FileRecord[],
+  predicate: (file: FileRecord) => boolean,
+  cap = 3,
+): string[] {
+  return files
+    .filter(predicate)
+    .map((file) => file.relPath)
+    .sort()
+    .slice(0, cap);
 }
 
 function countFlag(files: FileRecord[], flag: string): number {
@@ -84,9 +94,15 @@ export function detectConventions(
     file.imports.some((specifier) => specifier.startsWith("@/") || specifier.startsWith("~/")),
   );
   if (relativeImports.length > aliasImports.length && relativeImports.length > 0) {
-    addRule("Imports between local modules use relative paths.", topFiles(jsFiles, (file) => relativeImports.includes(file), 3));
+    addRule(
+      "Imports between local modules use relative paths.",
+      topFiles(jsFiles, (file) => relativeImports.includes(file), 3),
+    );
   } else if (aliasImports.length > 0) {
-    addRule("Imports use a path alias such as `@/` or `~/`.", topFiles(jsFiles, (file) => aliasImports.includes(file), 3));
+    addRule(
+      "Imports use a path alias such as `@/` or `~/`.",
+      topFiles(jsFiles, (file) => aliasImports.includes(file), 3),
+    );
   }
 
   if (project.tsconfigStrict) {
@@ -103,21 +119,34 @@ export function detectConventions(
   }
 
   if (countFlag(files, "logger") > countFlag(files, "consoleLogging")) {
-    addRule("Logging uses a logger abstraction rather than direct console calls.", topFiles(files, (file) => file.flags.logger === true));
+    addRule(
+      "Logging uses a logger abstraction rather than direct console calls.",
+      topFiles(files, (file) => file.flags.logger === true),
+    );
   } else if (countFlag(files, "consoleLogging") > 0) {
-    addRule("Logging currently uses `console` calls.", topFiles(files, (file) => file.flags.consoleLogging === true));
+    addRule(
+      "Logging currently uses `console` calls.",
+      topFiles(files, (file) => file.flags.consoleLogging === true),
+    );
   } else {
     unknowns.push("Logging conventions were not detected.");
   }
 
   const dependencySet = dependencyNames(project);
   const validationLibraries = [...dependencySet]
-    .filter((name) => ["zod", "joi", "yup", "pydantic", "class-validator", "express-validator"].includes(name))
+    .filter((name) =>
+      ["zod", "joi", "yup", "pydantic", "class-validator", "express-validator"].includes(name),
+    )
     .sort();
   if (validationLibraries.length > 0) {
-    addRule(`Input validation uses ${validationLibraries.join(", ")}.`, ["package.json / manifest dependencies"]);
+    addRule(`Input validation uses ${validationLibraries.join(", ")}.`, [
+      "package.json / manifest dependencies",
+    ]);
   } else if (topFiles(files, (file) => file.flags.validation === true).length > 0) {
-    addRule("Input validation libraries are used in source files.", topFiles(files, (file) => file.flags.validation === true));
+    addRule(
+      "Input validation libraries are used in source files.",
+      topFiles(files, (file) => file.flags.validation === true),
+    );
   }
 
   if (project.testFrameworks.length > 0) {
@@ -135,16 +164,24 @@ export function detectConventions(
   }
 
   if (project.commands.test) {
-    addRule(`Run tests with \`${project.commands.test}\`.`, ["package scripts or test configuration"]);
+    addRule(`Run tests with \`${project.commands.test}\`.`, [
+      "package scripts or test configuration",
+    ]);
   }
   if (project.commands.lint) {
-    addRule(`Run lint checks with \`${project.commands.lint}\`.`, ["package scripts or lint configuration"]);
+    addRule(`Run lint checks with \`${project.commands.lint}\`.`, [
+      "package scripts or lint configuration",
+    ]);
   }
   if (project.commands.typecheck) {
-    addRule(`Type checking uses \`${project.commands.typecheck}\`.`, ["package scripts or TypeScript configuration"]);
+    addRule(`Type checking uses \`${project.commands.typecheck}\`.`, [
+      "package scripts or TypeScript configuration",
+    ]);
   }
   if (project.commands.format) {
-    addRule(`Formatting uses \`${project.commands.format}\`.`, ["package scripts or formatter configuration"]);
+    addRule(`Formatting uses \`${project.commands.format}\`.`, [
+      "package scripts or formatter configuration",
+    ]);
   }
 
   const jsonFiles = topFiles(files, (file) => file.flags.jsonResponse === true);
@@ -163,7 +200,10 @@ export function detectConventions(
   if (dependencySet.has("typeorm")) databasePatterns.push("TypeORM");
   if (dependencySet.has("mongoose")) databasePatterns.push("Mongoose");
   if (dependencySet.has("sqlalchemy")) databasePatterns.push("SQLAlchemy");
-  if (databasePatterns.length === 0 && topFiles(files, (file) => file.flags.dbAccess === true).length > 0) {
+  if (
+    databasePatterns.length === 0 &&
+    topFiles(files, (file) => file.flags.dbAccess === true).length > 0
+  ) {
     databasePatterns.push("Direct database client usage");
   }
   if (databasePatterns.length === 0) {
@@ -217,7 +257,10 @@ export function detectConventions(
       evidence: ["No format command was detected."],
     });
   }
-  if (files.some((file) => file.role === "service") && files.some((file) => file.role === "route")) {
+  if (
+    files.some((file) => file.role === "service") &&
+    files.some((file) => file.role === "route")
+  ) {
     suggested.push({
       text: "Keep route handlers thin and put business logic in the detected service layer.",
       evidence: [
@@ -235,7 +278,9 @@ export function detectConventions(
   if (!project.tsconfigStrict && jsFiles.length > 0) {
     unknowns.push("TypeScript strictness could not be confirmed from tsconfig.json.");
   }
-  unknowns.push("Conventions are inferred statically from paths, manifests, and syntax; runtime behavior is not checked.");
+  unknowns.push(
+    "Conventions are inferred statically from paths, manifests, and syntax; runtime behavior is not checked.",
+  );
 
   return {
     namingStyle: naming.style,

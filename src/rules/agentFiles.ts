@@ -41,7 +41,10 @@ function extractRules(content: string): string[] {
     const line = rawLine.trim();
     if (!line) continue;
     if (line.startsWith("#")) continue;
-    const cleaned = line.replace(/^[-*+]\s+/, "").replace(/^\d+[.)]\s+/, "").trim();
+    const cleaned = line
+      .replace(/^[-*+]\s+/, "")
+      .replace(/^\d+[.)]\s+/, "")
+      .trim();
     if (cleaned.length < 8 || cleaned.length > 300) continue;
     if (/^```/.test(cleaned) || /^<\/?[a-z]/.test(cleaned)) continue;
     rules.push(redactText(cleaned));
@@ -58,7 +61,10 @@ export function readAgentRules(root: string, files?: string[]): AgentRuleFile[] 
     try {
       if (!existsSync(absolute)) continue;
       if (statSync(absolute).size > MAX_AGENT_FILE_BYTES) {
-        result.push({ file: relPath, rules: ["File is too large to summarize safely; review it manually."] });
+        result.push({
+          file: relPath,
+          rules: ["File is too large to summarize safely; review it manually."],
+        });
         continue;
       }
       const rules = extractRules(readFileSync(absolute, "utf8"));

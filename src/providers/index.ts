@@ -54,7 +54,7 @@ class NoneProvider implements LanguageModelProvider {
 
   async generate(): Promise<string> {
     throw new ConfigError("No AI provider is configured. ArchPilot runs in local-only mode.", {
-      hint: "Set `provider.name` in .archipilot/config.json and the matching API key environment variable.",
+      hint: "Set `provider.name` in .archpilot/config.json and the matching API key environment variable.",
     });
   }
 }
@@ -147,8 +147,7 @@ export function createProvider(
   const apiKey = providerApiKey(config.name, env);
   if (config.name !== "ollama" && !apiKey) {
     throw new ConfigError(`Provider "${config.name}" requires an API key in the environment.`, {
-      hint:
-        "Set ARCHPILOT_API_KEY (or OPENAI_API_KEY / ANTHROPIC_API_KEY). Never put secrets in .archipilot/config.json.",
+      hint: "Set ARCHPILOT_API_KEY (or OPENAI_API_KEY / ANTHROPIC_API_KEY). Never put secrets in .archpilot/config.json.",
     });
   }
   if (config.name === "openai") return new OpenAICompatibleProvider(config, apiKey);

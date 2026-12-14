@@ -8,14 +8,10 @@ import { runInit } from "../../src/commands/init.js";
 import { runPlan } from "../../src/commands/plan.js";
 import { runVerify } from "../../src/commands/verify.js";
 import { archpilotPaths } from "../../src/config/config.js";
-import { SqliteIndex } from "../../src/indexer/sqlite.js";
+import { openIndex } from "../../src/indexer/openIndex.js";
 import { loadSummary } from "../../src/indexer/summaryStore.js";
 import { sha256 } from "../../src/utils/text.js";
-import {
-  cleanupTempRepos,
-  readRepoFile,
-  typescriptFixture,
-} from "../helpers/repo.js";
+import { cleanupTempRepos, readRepoFile, typescriptFixture } from "../helpers/repo.js";
 
 afterEach(cleanupTempRepos);
 
@@ -29,14 +25,14 @@ describe("full TypeScript workflow", () => {
     const sourceBefore = sha256(readRepoFile(root, "src/services/invitation-service.ts"));
 
     const init = runInit({ cwd: root, ...options });
-    expect(init.created).toContain(".archipilot/config.json");
+    expect(init.created).toContain(".archpilot/config.json");
     expect(existsSync(paths.config)).toBe(true);
     expect(existsSync(paths.indexDir)).toBe(true);
     expect(existsSync(paths.generatedDir)).toBe(true);
     expect(existsSync(paths.reportsDir)).toBe(true);
     expect(existsSync(paths.gitignore)).toBe(true);
 
-    const config = JSON.parse(readRepoFile(root, ".archipilot/config.json")) as {
+    const config = JSON.parse(readRepoFile(root, ".archpilot/config.json")) as {
       version: number;
       provider: { name: string };
     };
@@ -57,9 +53,9 @@ describe("full TypeScript workflow", () => {
     expect(existsSync(join(paths.generatedDir, "AGENTS.md"))).toBe(true);
     expect(readRepoFile(root, "AGENTS.md")).toBe(userAgents);
 
-    const architecture = readRepoFile(root, ".archipilot/reports/architecture.md");
-    const conventions = readRepoFile(root, ".archipilot/reports/conventions.md");
-    const agentsCopy = readRepoFile(root, ".archipilot/generated/AGENTS.md");
+    const architecture = readRepoFile(root, ".archpilot/reports/architecture.md");
+    const conventions = readRepoFile(root, ".archpilot/reports/conventions.md");
+    const agentsCopy = readRepoFile(root, ".archpilot/generated/AGENTS.md");
     expect(architecture).toContain("## Languages");
     expect(architecture).toContain("## Important entry points");
     expect(conventions).toContain("## Detected rules");
@@ -68,7 +64,7 @@ describe("full TypeScript workflow", () => {
     expect(conventions).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz");
     expect(agentsCopy).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz");
 
-    const index = new SqliteIndex(paths.database);
+    const index = openIndex(paths.database);
     try {
       const indexedPaths = index.listFiles().map((file) => file.relPath);
       expect(indexedPaths).toContain("src/services/invitation-service.ts");
@@ -91,10 +87,13 @@ describe("full TypeScript workflow", () => {
     expect(summary?.riskAreas.length).toBeGreaterThan(0);
 
     const context = runContext({ cwd: root, task: "Add team invitations", ...options });
-    expect(context.outputPath).toBe(".archipilot/generated/add-team-invitations.md");
+    expect(context.outputPath).toBe(".archpilot/generated/add-team-invitations.md");
     expect(context.relevantFiles.length).toBeGreaterThan(0);
     expect(context.relevantFiles[0]?.path).toBe("src/services/invitation-service.ts");
     expect(context.relevantFiles.every((file) => file.reasons.length > 0)).toBe(true);
+    expect(context.relevantFiles.every((file) => file.score > 0)).toBe(true);
+    expect(context.relevantFiles.every((file) => file.confidence !== undefined)).toBe(true);
+    expect(context.noStrongMatches).toBe(false);
     expect(context.relevantFiles.some((file) => file.path === "package.json")).toBe(false);
     expect(context.relatedTests).toContain("tests/invitation-service.test.ts");
     const contextMarkdown = readRepoFile(root, context.outputPath as string);
@@ -115,12 +114,16 @@ describe("full TypeScript workflow", () => {
       expect(contextMarkdown).toContain(heading);
     }
     expect(contextMarkdown).toContain("inviteTeamMember");
+    expect(contextMarkdown).toContain("- Score:");
+    expect(contextMarkdown).toContain("- Relationship: direct");
+    expect(contextMarkdown).toContain("- Evidence:");
+    expect(contextMarkdown).toContain("Why it may be relevant:");
     expect(contextMarkdown).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz");
     expect(contextMarkdown).not.toContain("do-not-copy-this-value");
 
     const plan = runPlan({ cwd: root, task: "Refactor the payment service", ...options });
     expect(plan.sourceFilesModified).toBe(false);
-    expect(plan.outputPath).toBe(".archipilot/generated/plan-refactor-the-payment-service.md");
+    expect(plan.outputPath).toBe(".archpilot/generated/plan-refactor-the-payment-service.md");
     const planMarkdown = readRepoFile(root, plan.outputPath as string);
     expect(planMarkdown).toContain("## Task interpretation");
     expect(planMarkdown).toContain("## Likely affected files (estimates)");
@@ -154,16 +157,23 @@ describe("full TypeScript workflow", () => {
     expect(readRepoFile(root, "AGENTS.md")).toBe(userAgents);
   });
 
-  it("creates AGENTS.md when none exists, then updates its own file", () => {
+  it("writes only the generated AGENTS.md by default", () => {
     const root = typescriptFixture({ existingAgents: false });
     runInit({ cwd: root, ...options });
     const first = runAnalyze({ cwd: root, ...options });
-    expect(first.agentsAction).toBe("created");
-    expect(existsSync(join(root, "AGENTS.md"))).toBe(true);
+    expect(first.agentsAction).toBe("generated-copy");
+    expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
+    expect(readRepoFile(root, ".archpilot/generated/AGENTS.md")).toContain(
+      "generated by ArchPilot",
+    );
+
+    const second = runAnalyze({ cwd: root, writeAgents: true, ...options });
+    expect(second.agentsAction).toBe("created");
+    expect(readRepoFile(root, "AGENTS.md")).toContain("# AGENTS.md");
     expect(readRepoFile(root, "AGENTS.md")).toContain("generated by ArchPilot");
 
-    const second = runAnalyze({ cwd: root, ...options });
-    expect(second.agentsAction).toBe("updated");
+    const third = runAnalyze({ cwd: root, ...options });
+    expect(third.agentsAction).toBe("existing-file-copy");
     expect(readRepoFile(root, "AGENTS.md")).toContain("# AGENTS.md");
   });
 
@@ -175,7 +185,9 @@ describe("full TypeScript workflow", () => {
     expect(result.agentsAction).toBe("existing-file-copy");
     expect(result.warnings.join(" ")).toContain("AGENTS.md already exists");
     expect(readRepoFile(root, "AGENTS.md")).toBe(before);
-    expect(readRepoFile(root, ".archipilot/generated/AGENTS.md")).toContain("generated by ArchPilot");
+    expect(readRepoFile(root, ".archpilot/generated/AGENTS.md")).toContain(
+      "generated by ArchPilot",
+    );
   });
 
   it("returns exit code 1 when a required manifest disappears", () => {

@@ -6,8 +6,8 @@ import { runContext } from "../../src/commands/context.js";
 import { runInit } from "../../src/commands/init.js";
 import { runVerify } from "../../src/commands/verify.js";
 import { archpilotPaths } from "../../src/config/config.js";
+import { openIndex } from "../../src/indexer/openIndex.js";
 import { loadSummary } from "../../src/indexer/summaryStore.js";
-import { SqliteIndex } from "../../src/indexer/sqlite.js";
 import {
   cleanupTempRepos,
   createTempRepo,
@@ -53,7 +53,7 @@ describe("Python repositories", () => {
     expect(summary?.conventions.commands.test).toBe("pytest");
     expect(summary?.testFiles).toContain("tests/test_main.py");
 
-    const index = new SqliteIndex(archpilotPaths(root).database);
+    const index = openIndex(archpilotPaths(root).database);
     try {
       const main = index.getFile("app/main.py");
       expect(main?.language).toBe("python");
@@ -80,7 +80,7 @@ describe("unsupported and empty repositories", () => {
     expect(analysis.ok).toBe(true);
     expect(analysis.counts.unsupported).toBe(2);
     expect(existsSync(archpilotPaths(root).architecture)).toBe(true);
-    const architecture = readRepoFile(root, ".archipilot/reports/architecture.md");
+    const architecture = readRepoFile(root, ".archpilot/reports/architecture.md");
     expect(architecture).toContain("No supported source languages were detected");
     expect(architecture).toContain("unsupported languages");
 
@@ -96,8 +96,9 @@ describe("unsupported and empty repositories", () => {
     expect(analysis.counts.indexed).toBe(0);
     expect(analysis.counts.source).toBe(0);
     expect(existsSync(archpilotPaths(root).architecture)).toBe(true);
-    expect(existsSync(join(root, "AGENTS.md"))).toBe(true);
-    expect(readRepoFile(root, ".archipilot/reports/architecture.md")).toContain(
+    expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
+    expect(existsSync(join(root, ".archpilot", "generated", "AGENTS.md"))).toBe(true);
+    expect(readRepoFile(root, ".archpilot/reports/architecture.md")).toContain(
       "The repository is empty or no files are indexed.",
     );
     expect(runVerify({ cwd: root, ...options }).exitCode).toBe(0);
@@ -121,7 +122,7 @@ describe("unsupported and empty repositories", () => {
 describe("configuration and ignored content", () => {
   it("exits with code 2 on malformed configuration", () => {
     const root = createTempRepo({
-      ".archipilot/config.json": "{ this is not json",
+      ".archpilot/config.json": "{ this is not json",
       "package.json": JSON.stringify({ name: "broken-config" }),
     });
     try {
@@ -153,18 +154,44 @@ describe("configuration and ignored content", () => {
     }
   });
 
+  it("redacts token-like values from generated output", () => {
+    const root = createTempRepo({
+      "package.json": JSON.stringify({ name: "redaction-demo" }),
+      "src/aws.ts": [
+        'export const awsKey = "AKIAIOSFODNN7EXAMPLE";',
+        'export const githubToken = "ghp_abcdefghijklmnopqrstuvwxyz123456";',
+        'export const password = "super-secret-value";',
+        "export function readAwsKey(): string { return awsKey; }",
+        "",
+      ].join("\n"),
+    });
+    runInit({ cwd: root, ...options });
+    runAnalyze({ cwd: root, ...options });
+    const files = [
+      ".archpilot/reports/architecture.md",
+      ".archpilot/reports/conventions.md",
+      ".archpilot/index/summary.json",
+    ];
+    for (const file of files) {
+      const content = readRepoFile(root, file);
+      expect(content).not.toContain("AKIAIOSFODNN7EXAMPLE");
+      expect(content).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz123456");
+      expect(content).not.toContain("super-secret-value");
+    }
+  });
+
   it("does not scan ignored dependencies or generated output", () => {
     const root = typescriptFixture({ existingAgents: true });
     runInit({ cwd: root, ...options });
     runAnalyze({ cwd: root, ...options });
-    const index = new SqliteIndex(archpilotPaths(root).database);
+    const index = openIndex(archpilotPaths(root).database);
     try {
       const paths = index.listFiles().map((file) => file.relPath);
       expect(paths).not.toContain(".env");
       expect(paths.every((path) => !path.includes("node_modules"))).toBe(true);
       expect(paths.every((path) => !path.startsWith("dist/"))).toBe(true);
       expect(paths.every((path) => !path.startsWith("coverage/"))).toBe(true);
-      expect(paths.every((path) => !path.startsWith(".archipilot/"))).toBe(true);
+      expect(paths.every((path) => !path.startsWith(".archpilot/"))).toBe(true);
     } finally {
       index.close();
     }

@@ -71,7 +71,11 @@ function buildLayers(files: FileRecord[]): LayerInfo[] {
   const layers = [
     createLayer("API / routes", "HTTP route handlers and controllers", byRole("route")),
     createLayer("Services / domain logic", "Business logic and service modules", byRole("service")),
-    createLayer("Data models and persistence", "Models, schemas, and migration-related files", byRole("model")),
+    createLayer(
+      "Data models and persistence",
+      "Models, schemas, and migration-related files",
+      byRole("model"),
+    ),
     createLayer("UI components", "Reusable UI and view components", byRole("component")),
     createLayer("Shared utilities", "Shared helpers and library code", shared),
     createLayer("Tests", "Automated test files", byRole("test")),
@@ -102,7 +106,11 @@ function entryPointScore(relPath: string): number {
 function buildEntryPoints(files: FileRecord[]): string[] {
   return files
     .filter((file) => !file.isTest && entryPointScore(file.relPath) < 100)
-    .sort((a, b) => entryPointScore(a.relPath) - entryPointScore(b.relPath) || a.relPath.localeCompare(b.relPath))
+    .sort(
+      (a, b) =>
+        entryPointScore(a.relPath) - entryPointScore(b.relPath) ||
+        a.relPath.localeCompare(b.relPath),
+    )
     .map((file) => file.relPath)
     .slice(0, 8);
 }
@@ -110,7 +118,8 @@ function buildEntryPoints(files: FileRecord[]): string[] {
 const RISK_GROUPS: { label: string; pattern: RegExp }[] = [
   {
     label: "Authentication and permissions",
-    pattern: /(?:^|\/)(?:auth|authentication|permissions?|rbac|oauth|session|login|security)\//i,
+    pattern:
+      /(?:^|[\\/._-])(?:auth|authentication|permissions?|rbac|oauth|session|login|security)(?:[\\/._-]|$)/i,
   },
   {
     label: "Payments and billing",
@@ -162,7 +171,9 @@ function buildHighRiskPaths(files: FileRecord[]): string[] {
       return (
         RISK_GROUPS.some((group) => group.pattern.test(file.relPath)) ||
         /(?:^|\/)(?:migrations?|prisma)\//.test(lower) ||
-        /(?:^|\/)(?:package\.json|tsconfig\.json|go\.mod|pyproject\.toml|docker-compose\.ya?ml|agents\.md|claude\.md)$/.test(lower) ||
+        /(?:^|\/)(?:package\.json|tsconfig\.json|go\.mod|pyproject\.toml|docker-compose\.ya?ml|agents\.md|claude\.md)$/.test(
+          lower,
+        ) ||
         /(?:^|\/)(?:\.github\/workflows)\//.test(lower)
       );
     })
@@ -182,7 +193,9 @@ function buildUnknowns(files: FileRecord[], stats: ScanStats, project: ProjectDe
     unknowns.push(`${stats.unsupported} files use unsupported languages and were not parsed.`);
   }
   if (files.filter((file) => file.parseError).length > 0) {
-    unknowns.push(`${files.filter((file) => file.parseError).length} files could not be parsed; their symbols are incomplete.`);
+    unknowns.push(
+      `${files.filter((file) => file.parseError).length} files could not be parsed; their symbols are incomplete.`,
+    );
   }
   if (project.packageManager === null && project.manifests.length === 0) {
     unknowns.push("No supported package manifest was detected.");
@@ -193,7 +206,9 @@ function buildUnknowns(files: FileRecord[], stats: ScanStats, project: ProjectDe
   if (buildEntryPoints(files).length === 0 && files.length > 0) {
     unknowns.push("Entry points could not be identified from file names.");
   }
-  unknowns.push("Architecture is inferred from paths, manifests, and imports; runtime behavior is not verified.");
+  unknowns.push(
+    "Architecture is inferred from paths, manifests, and imports; runtime behavior is not verified.",
+  );
   return unknowns.slice(0, 10);
 }
 
@@ -249,10 +264,22 @@ export function buildProjectSummary(input: BuildSummaryInput): ProjectSummary {
     topDirectories: buildTopDirectories(files),
     layers: architectureLayers,
     entryPoints: buildEntryPoints(files),
-    routeFiles: files.filter((file) => file.role === "route").map((file) => file.relPath).sort(),
-    serviceFiles: files.filter((file) => file.role === "service").map((file) => file.relPath).sort(),
-    modelFiles: files.filter((file) => file.role === "model").map((file) => file.relPath).sort(),
-    componentFiles: files.filter((file) => file.role === "component").map((file) => file.relPath).sort(),
+    routeFiles: files
+      .filter((file) => file.role === "route")
+      .map((file) => file.relPath)
+      .sort(),
+    serviceFiles: files
+      .filter((file) => file.role === "service")
+      .map((file) => file.relPath)
+      .sort(),
+    modelFiles: files
+      .filter((file) => file.role === "model")
+      .map((file) => file.relPath)
+      .sort(),
+    componentFiles: files
+      .filter((file) => file.role === "component")
+      .map((file) => file.relPath)
+      .sort(),
     testFiles: testFiles.map((file) => file.relPath).sort(),
     highRiskPaths: buildHighRiskPaths(files),
     riskAreas,

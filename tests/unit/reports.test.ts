@@ -56,7 +56,10 @@ const summary: ProjectSummary = {
     namingStyle: "kebab-case",
     namingEvidence: ["src/services/invitation-service.ts"],
     rules: [
-      { text: "Source files use kebab-case names.", evidence: ["src/services/invitation-service.ts"] },
+      {
+        text: "Source files use kebab-case names.",
+        evidence: ["src/services/invitation-service.ts"],
+      },
       { text: "Tests use Vitest.", evidence: ["package.json"] },
       { text: "TypeScript strict mode is enabled.", evidence: ["tsconfig.json"] },
     ],
@@ -100,16 +103,20 @@ describe("Markdown reports", () => {
     const second = buildArchitectureReport(summary, files);
     expect(first).toBe(second);
     expect(first).toContain("# Repository Architecture");
+    expect(first).toContain("## Detected");
+    expect(first).toContain("## Suggested");
+    expect(first).toContain("## Unknown");
+    expect(first).toContain("## Needs human review");
     expect(first).toContain("## Languages");
-    expect(first).toContain("## Frameworks and tools");
+    expect(first).toContain("### Frameworks and tools");
     expect(first).toContain("## Package manager and scripts");
     expect(first).toContain("## Top-level directories");
-    expect(first).toContain("## Likely architectural layers");
     expect(first).toContain("## Important entry points");
-    expect(first).toContain("## Detected code areas");
+    expect(first).toContain("### Detected code areas");
     expect(first).toContain("## Dependency and import observations");
-    expect(first).toContain("## High-risk directories and files");
-    expect(first).toContain("## Unknowns that need human review");
+    expect(first).toContain("### High-risk directories and files");
+    expect(first).toContain("confidence:");
+    expect(first).toContain("## Likely architectural layers (suggested)");
     expect(first).toContain("ArchPilot 0.1.0");
     expect(first).toContain("2026-01-02");
   });
@@ -125,6 +132,8 @@ describe("Markdown reports", () => {
     expect(report).toContain("npm run test");
     expect(report).toContain("AGENTS.md");
     expect(report).toContain("evidence:");
+    expect(report).toContain("confidence:");
+    expect(report).toContain("## Needs human review");
     expect(report).toContain("No lint command was detected");
   });
 

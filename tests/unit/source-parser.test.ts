@@ -11,7 +11,7 @@ describe("source parser", () => {
       "export async function createUser(): Promise<User> {",
       "  try { return await fetchUser(); } catch (error) { console.error(error); }",
       "}",
-      'export { createUser as createAccount };',
+      "export { createUser as createAccount };",
       "function fetchUser() { return prisma.user.findFirst(); }",
     ].join("\n");
     const parsed = parseSource(source, "typescript");

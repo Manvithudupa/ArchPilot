@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { runVerify, exitCodeForFindings, type Finding } from "../../src/commands/verify.js";
+import { CliError, ConfigError } from "../../src/errors.js";
 import { cleanupTempRepos, createTempRepo } from "../helpers/repo.js";
 
 afterEach(cleanupTempRepos);
@@ -31,9 +32,14 @@ describe("verification exit codes", () => {
     }
   });
 
+  it("documents unexpected errors as exit code 3", () => {
+    expect(new CliError("unexpected").exitCode).toBe(3);
+    expect(new ConfigError("bad config").exitCode).toBe(2);
+  });
+
   it("returns 2 when a malformed configuration is present", () => {
     const root = createTempRepo({
-      ".archipilot/config.json": "{ broken",
+      ".archpilot/config.json": "{ broken",
     });
     try {
       runVerify({ cwd: root, json: true, color: false });

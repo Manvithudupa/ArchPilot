@@ -32,6 +32,7 @@ export interface AnalyzeOptions {
   cwd: string;
   full?: boolean;
   quiet?: boolean;
+  writeAgents?: boolean;
   json?: boolean;
   color?: boolean;
   verbose?: boolean;
@@ -62,7 +63,8 @@ export interface AnalyzeResult {
     parseErrors: number;
   };
   generated: string[];
-  agentsAction: "created" | "updated" | "existing-file-copy" | "disabled";
+  agentsAction: "created" | "updated" | "existing-file-copy" | "generated-copy" | "disabled";
+  agentsPath: string | null;
   warnings: string[];
   provider: string;
   archpilotVersion: string;
@@ -186,7 +188,7 @@ export function runAnalyze(options: AnalyzeOptions): AnalyzeResult {
     index = openIndex(paths.database);
   } catch (error) {
     throw new IndexError(`Cannot open the local index: ${(error as Error).message}`, {
-      hint: "Check write permissions for .archipilot/index/, then run `archpilot analyze --full`.",
+      hint: "Check write permissions for .archpilot/index/, then run `archpilot analyze --full`.",
       cause: error,
     });
   }
@@ -204,7 +206,7 @@ export function runAnalyze(options: AnalyzeOptions): AnalyzeResult {
     ) {
       scan = walkRepository(root, config, { forceIncludeAll: true });
       warnings.push(
-        "The include patterns matched no source files, so ArchPilot scanned all supported source files. Adjust `include` in .archipilot/config.json if this is unexpected.",
+        "The include patterns matched no source files, so ArchPilot scanned all supported source files. Adjust `include` in .archpilot/config.json if this is unexpected.",
       );
     }
 
@@ -234,7 +236,10 @@ export function runAnalyze(options: AnalyzeOptions): AnalyzeResult {
     const agentFiles = listAgentFiles(root).filter(
       (file) => !(file === "AGENTS.md" && isGeneratedAgents),
     );
-    const project = detectProject(root, toIndex.map((file) => file.relPath));
+    const project = detectProject(
+      root,
+      toIndex.map((file) => file.relPath),
+    );
     const generatedAt = new Date().toISOString();
     const summary = buildProjectSummary({
       root,
@@ -253,24 +258,36 @@ export function runAnalyze(options: AnalyzeOptions): AnalyzeResult {
     writeGeneratedFile(paths.architecture, architecture);
     writeGeneratedFile(paths.conventions, conventions);
 
-    const generated = [".archipilot/reports/architecture.md", ".archipilot/reports/conventions.md"];
+    const generated = [".archpilot/reports/architecture.md", ".archpilot/reports/conventions.md"];
     let agentsAction: AnalyzeResult["agentsAction"] = "disabled";
-    if (config.output.writeAgentsFile) {
+    let agentsPath: string | null = null;
+    const rootAgents = join(root, "AGENTS.md");
+    const writeRootAgents = options.writeAgents === true || config.output.writeAgentsFile;
+    if (writeRootAgents && !existsSync(rootAgents)) {
       const agentsMarkdown = buildAgentsMarkdown(summary);
-      if (!existsSync(join(root, "AGENTS.md"))) {
-        writeGeneratedFile(join(root, "AGENTS.md"), agentsMarkdown);
-        agentsAction = "created";
-        generated.push("AGENTS.md");
-      } else if (isGeneratedAgents) {
-        writeGeneratedFile(join(root, "AGENTS.md"), agentsMarkdown);
-        agentsAction = "updated";
-        generated.push("AGENTS.md");
-      } else {
-        writeGeneratedFile(join(paths.generatedDir, "AGENTS.md"), agentsMarkdown);
-        agentsAction = "existing-file-copy";
-        generated.push(".archipilot/generated/AGENTS.md");
+      writeGeneratedFile(rootAgents, agentsMarkdown);
+      agentsAction = "created";
+      agentsPath = "AGENTS.md";
+      generated.push("AGENTS.md");
+    } else if (writeRootAgents && isGeneratedAgents) {
+      const agentsMarkdown = buildAgentsMarkdown(summary);
+      writeGeneratedFile(rootAgents, agentsMarkdown);
+      agentsAction = "updated";
+      agentsPath = "AGENTS.md";
+      generated.push("AGENTS.md");
+    } else {
+      const generatedAgentsMarkdown = buildAgentsMarkdown(summary);
+      writeGeneratedFile(join(paths.generatedDir, "AGENTS.md"), generatedAgentsMarkdown);
+      agentsAction = existsSync(rootAgents) ? "existing-file-copy" : "generated-copy";
+      agentsPath = ".archpilot/generated/AGENTS.md";
+      generated.push(".archpilot/generated/AGENTS.md");
+      if (existsSync(rootAgents) && !isGeneratedAgents) {
         warnings.push(
-          "AGENTS.md already exists, so ArchPilot did not modify it. The generated copy is at .archipilot/generated/AGENTS.md.",
+          "AGENTS.md already exists, so ArchPilot did not modify it. The generated copy is at .archpilot/generated/AGENTS.md.",
+        );
+      } else if (existsSync(rootAgents) && isGeneratedAgents) {
+        warnings.push(
+          "Root AGENTS.md was not updated because output.writeAgentsFile is false. The generated copy is at .archpilot/generated/AGENTS.md. Pass --write-agents or enable the option to update it.",
         );
       }
     }
@@ -310,6 +327,7 @@ export function runAnalyze(options: AnalyzeOptions): AnalyzeResult {
       },
       generated,
       agentsAction,
+      agentsPath,
       warnings: safeWarnings,
       provider: config.provider.name,
       archpilotVersion: VERSION,
@@ -326,15 +344,21 @@ export function runAnalyze(options: AnalyzeOptions): AnalyzeResult {
         ...summary.frameworks,
         ...summary.testFrameworks,
       ].filter((value, position, values) => values.indexOf(value) === position);
-      logger.info(`Detected: ${detected.length > 0 ? detected.join(", ") : "no supported source languages"}`);
+      logger.info(
+        `Detected: ${detected.length > 0 ? detected.join(", ") : "no supported source languages"}`,
+      );
       logger.info(`Scanned: ${summary.fileCounts.source} source files`);
       logger.info(`Found: ${summary.fileCounts.tests} test files`);
       logger.info(`Found: ${summary.routeFiles.length} likely API routes`);
       logger.info(
         `Found: ${Object.keys(summary.scripts).length + summary.dependencies.length} package scripts and dependencies`,
       );
-      const ignoredTop = [...new Set(scan.stats.ignoredDirectories.filter((entry) => !entry.includes("/")))];
-      logger.info(`Ignored: ${ignoredTop.length > 0 ? ignoredTop.join(", ") : "no matching directories"}`);
+      const ignoredTop = [
+        ...new Set(scan.stats.ignoredDirectories.filter((entry) => !entry.includes("/"))),
+      ];
+      logger.info(
+        `Ignored: ${ignoredTop.length > 0 ? ignoredTop.join(", ") : "no matching directories"}`,
+      );
       if (safeWarnings.length > 0) {
         for (const warning of safeWarnings) logger.warn(`Warning: ${warning}`);
       }
@@ -346,10 +370,14 @@ export function runAnalyze(options: AnalyzeOptions): AnalyzeResult {
     }
     if (agentsAction === "existing-file-copy") {
       logger.warn("AGENTS.md already exists. The generated copy was not merged into it.");
+    } else if (agentsAction === "generated-copy") {
+      logger.info(
+        "AGENTS.md was not written at the repository root; the generated copy is in .archpilot/generated/.",
+      );
     }
     logger.success(`Analysis completed in ${(durationMs / 1000).toFixed(1)}s.`);
     if (options.quiet) {
-      logger.info(`Indexed ${records.length} files. Reports: .archipilot/reports/`);
+      logger.info(`Indexed ${records.length} files. Reports: .archpilot/reports/`);
     }
     return result;
   } finally {

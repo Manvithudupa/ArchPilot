@@ -17,6 +17,10 @@ export interface OutputConfig {
   maxContextFiles: number;
 }
 
+export interface RankingConfig {
+  minRelevanceScore: number;
+}
+
 export interface ArchPilotConfig {
   version: 1;
   include: string[];
@@ -24,34 +28,45 @@ export interface ArchPilotConfig {
   maxFileSizeKb: number;
   provider: ProviderConfig;
   output: OutputConfig;
+  ranking: RankingConfig;
 }
 
 export const DEFAULT_CONFIG: ArchPilotConfig = {
   version: 1,
   include: ["src/**", "app/**", "lib/**", "packages/**", "tests/**", "test/**"],
-  ignore: [
-    "node_modules/**",
-    "dist/**",
-    "build/**",
-    "coverage/**",
-    ".next/**",
-    ".archipilot/**",
-  ],
+  ignore: ["node_modules/**", "dist/**", "build/**", "coverage/**", ".next/**", ".archpilot/**"],
   maxFileSizeKb: 500,
   provider: { name: "none" },
-  output: { writeAgentsFile: true, maxContextFiles: 20 },
+  output: { writeAgentsFile: false, maxContextFiles: 20 },
+  ranking: { minRelevanceScore: 3 },
 };
+
+/**
+ * The old misspelled directory name. It exists only so ArchPilot can warn
+ * users about old data. ArchPilot never renames or deletes it.
+ */
+export const LEGACY_DIRECTORY_NAME = ".archipilot";
+
+export function findLegacyDirectory(root: string): string | null {
+  const path = join(root, LEGACY_DIRECTORY_NAME);
+  return existsSync(path) ? path : null;
+}
+
+export function legacyMigrationMessage(): string {
+  return `An old ${LEGACY_DIRECTORY_NAME} directory was found. ArchPilot does not delete or rename user data. Review that directory, then rename it to .archpilot yourself, or keep a new .archpilot directory next to it.`;
+}
 
 export function createDefaultConfig(): ArchPilotConfig {
   return structuredClone(DEFAULT_CONFIG);
 }
 
 export function archpilotPaths(root: string) {
-  const dir = join(root, ".archipilot");
+  const dir = join(root, ".archpilot");
   return {
     dir,
     config: join(dir, "config.json"),
     gitignore: join(dir, ".gitignore"),
+    ignore: join(root, ".archpilotignore"),
     indexDir: join(dir, "index"),
     database: join(dir, "index", "archpilot.sqlite"),
     summary: join(dir, "index", "summary.json"),
@@ -138,9 +153,22 @@ export function validateConfig(input: unknown): ArchPilotConfig {
     }
   }
 
+  if (input.ranking !== undefined) {
+    if (!isRecord(input.ranking)) {
+      issues.push("`ranking` must be an object when set.");
+    } else if (
+      typeof input.ranking.minRelevanceScore !== "number" ||
+      !Number.isFinite(input.ranking.minRelevanceScore) ||
+      input.ranking.minRelevanceScore < 1 ||
+      input.ranking.minRelevanceScore > 50
+    ) {
+      issues.push("`ranking.minRelevanceScore` must be a number between 1 and 50.");
+    }
+  }
+
   if (issues.length > 0) {
     throw new ConfigError(`Invalid ArchPilot configuration:\n- ${issues.join("\n- ")}`, {
-      hint: "Fix `.archipilot/config.json` or run `archpilot init --force` for defaults.",
+      hint: "Fix `.archpilot/config.json` or run `archpilot init --force` for defaults.",
     });
   }
 
@@ -153,6 +181,9 @@ export function validateConfig(input: unknown): ArchPilotConfig {
   if (typeof providerInput.maxTokens === "number") provider.maxTokens = providerInput.maxTokens;
 
   const output = input.output as Record<string, unknown>;
+  const ranking = isRecord(input.ranking)
+    ? { minRelevanceScore: input.ranking.minRelevanceScore as number }
+    : structuredClone(DEFAULT_CONFIG.ranking);
   return {
     version: 1,
     include: [...(input.include as string[])],
@@ -163,14 +194,18 @@ export function validateConfig(input: unknown): ArchPilotConfig {
       writeAgentsFile: output.writeAgentsFile as boolean,
       maxContextFiles: output.maxContextFiles as number,
     },
+    ranking,
   };
 }
 
 export function loadConfig(root: string): ArchPilotConfig {
   const paths = archpilotPaths(root);
   if (!existsSync(paths.config)) {
+    const legacy = findLegacyDirectory(root);
     throw new ConfigError(`No ArchPilot configuration found at ${toPosixPath(paths.config)}.`, {
-      hint: "Run `archpilot init` in this repository first.",
+      hint: legacy
+        ? `${legacyMigrationMessage()} Then run \`archpilot init\` again.`
+        : "Run `archpilot init` in this repository first.",
     });
   }
 
@@ -178,7 +213,7 @@ export function loadConfig(root: string): ArchPilotConfig {
   try {
     parsed = JSON.parse(readFileSync(paths.config, "utf8"));
   } catch (error) {
-    throw new ConfigError(`Cannot read .archipilot/config.json: ${(error as Error).message}`, {
+    throw new ConfigError(`Cannot read .archpilot/config.json: ${(error as Error).message}`, {
       hint: "Fix the JSON syntax or run `archpilot init --force`.",
     });
   }

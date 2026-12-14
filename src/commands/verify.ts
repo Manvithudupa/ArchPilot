@@ -7,7 +7,7 @@ import { isSupportedSourcePath } from "../parsers/language.js";
 import { detectProject } from "../parsers/project.js";
 import { findDuplicateFileNames, findDuplicateUtilities } from "../rules/duplicates.js";
 import { createIgnoreMatcher } from "../scanner/ignore.js";
-import type { ProjectSummary } from "../types.js";
+import type { Confidence, ProjectSummary } from "../types.js";
 import { redactText } from "../security/redact.js";
 import { openProject, resolveRoot } from "./shared.js";
 
@@ -18,6 +18,7 @@ export interface Finding {
   check: string;
   message: string;
   evidence?: string[];
+  confidence?: Confidence;
 }
 
 export interface VerifyOptions {
@@ -41,8 +42,15 @@ function finding(
   check: string,
   message: string,
   evidence?: string[],
+  confidence: Confidence = "medium",
 ): Finding {
-  return { level, check, message, ...(evidence && evidence.length > 0 ? { evidence } : {}) };
+  return {
+    level,
+    check,
+    message,
+    ...(evidence && evidence.length > 0 ? { evidence } : {}),
+    confidence,
+  };
 }
 
 export function exitCodeForFindings(findings: Finding[]): 0 | 1 {
@@ -89,8 +97,14 @@ function findMissingManifest(root: string, summary: ProjectSummary): Finding[] {
   const findings: Finding[] = [];
   const declaresNodeProject =
     summary.packageManager !== null ||
-    summary.languages.some((entry) => entry.language === "TypeScript" || entry.language === "JavaScript");
-  if (declaresNodeProject && summary.manifests.includes("package.json") && !existsSync(join(root, "package.json"))) {
+    summary.languages.some(
+      (entry) => entry.language === "TypeScript" || entry.language === "JavaScript",
+    );
+  if (
+    declaresNodeProject &&
+    summary.manifests.includes("package.json") &&
+    !existsSync(join(root, "package.json"))
+  ) {
     findings.push(
       finding(
         "error",
@@ -103,7 +117,9 @@ function findMissingManifest(root: string, summary: ProjectSummary): Finding[] {
   const paths = archpilotPaths(root);
   if (!existsSync(paths.config)) {
     findings.push(
-      finding("error", "required-config", "The ArchPilot configuration file is missing.", [".archipilot/config.json"]),
+      finding("error", "required-config", "The ArchPilot configuration file is missing.", [
+        ".archpilot/config.json",
+      ]),
     );
   }
   for (const [name, path] of [
@@ -113,7 +129,9 @@ function findMissingManifest(root: string, summary: ProjectSummary): Finding[] {
     const relative = path.slice(root.length + 1).replace(/\\/g, "/");
     if (!existsSync(path)) {
       findings.push(
-        finding("warning", name, "A generated report is missing. Run `archpilot analyze`.", [relative]),
+        finding("warning", name, "A generated report is missing. Run `archpilot analyze`.", [
+          relative,
+        ]),
       );
       continue;
     }
@@ -141,7 +159,7 @@ function findNewDependencies(root: string, summary: ProjectSummary, files: strin
       finding(
         "info",
         "new-dependencies",
-        "Dependencies were added since the last analysis. Review them and run `archipilot analyze`.",
+        "Dependencies were added since the last analysis. Review them and run `archpilot analyze`.",
         added.slice(0, 12),
       ),
     );
@@ -151,7 +169,7 @@ function findNewDependencies(root: string, summary: ProjectSummary, files: strin
       finding(
         "info",
         "removed-dependencies",
-        "Dependencies were removed since the last analysis. Run `archipilot analyze` to refresh the index.",
+        "Dependencies were removed since the last analysis. Run `archpilot analyze` to refresh the index.",
         removed.slice(0, 12),
       ),
     );
@@ -159,7 +177,11 @@ function findNewDependencies(root: string, summary: ProjectSummary, files: strin
   return findings;
 }
 
-function findNamingIssues(root: string, summary: ProjectSummary, files: ReturnType<typeof openProject>["files"]): Finding[] {
+function findNamingIssues(
+  root: string,
+  summary: ProjectSummary,
+  files: ReturnType<typeof openProject>["files"],
+): Finding[] {
   if (!summary.git.available) {
     return [
       finding("info", "naming", "Git data is unavailable, so new-file naming checks were skipped."),
@@ -179,7 +201,9 @@ function findNamingIssues(root: string, summary: ProjectSummary, files: ReturnTy
     if (detected !== style) violations.push(`${filePath} (${detected})`);
   }
   if (violations.length === 0) {
-    return [finding("info", "naming", `New source files follow the detected ${style} naming style.`)];
+    return [
+      finding("info", "naming", `New source files follow the detected ${style} naming style.`),
+    ];
   }
   if (files.length === 0) return [];
   return [
@@ -244,7 +268,9 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 
     const changed = getChangedFiles(root);
     if (!summary.git.available && project.files.length > 0) {
-      findings.push(finding("info", "git", "Git data is unavailable. Large-change checks were skipped."));
+      findings.push(
+        finding("info", "git", "Git data is unavailable. Large-change checks were skipped."),
+      );
     } else if (changed.length > 20) {
       findings.push(
         finding(
@@ -267,7 +293,13 @@ export function runVerify(options: VerifyOptions): VerifyResult {
 
     findings.push(...findNamingIssues(root, summary, project.files));
     findings.push(...findDirectDatabaseAccess(root, summary));
-    findings.push(...findNewDependencies(root, summary, project.files.map((file) => file.relPath)));
+    findings.push(
+      ...findNewDependencies(
+        root,
+        summary,
+        project.files.map((file) => file.relPath),
+      ),
+    );
 
     const duplicateSymbols = findDuplicateUtilities(project.files);
     if (duplicateSymbols.length > 0) {
@@ -276,9 +308,7 @@ export function runVerify(options: VerifyOptions): VerifyResult {
           "warning",
           "duplicate-utilities",
           "Possible duplicate utility exports were detected.",
-          duplicateSymbols.map(
-            (duplicate) => `${duplicate.name}: ${duplicate.paths.join(", ")}`,
-          ),
+          duplicateSymbols.map((duplicate) => `${duplicate.name}: ${duplicate.paths.join(", ")}`),
         ),
       );
     }
@@ -304,7 +334,9 @@ export function runVerify(options: VerifyOptions): VerifyResult {
       findings.push(finding("info", "lint-command", "No lint command was detected."));
     }
     if (commands.typecheck) {
-      findings.push(finding("info", "typecheck-command", `Typecheck command: ${commands.typecheck}`));
+      findings.push(
+        finding("info", "typecheck-command", `Typecheck command: ${commands.typecheck}`),
+      );
     } else if (summary.fileCounts.source > 0) {
       findings.push(finding("info", "typecheck-command", "No typecheck command was detected."));
     }
@@ -323,9 +355,7 @@ export function runVerify(options: VerifyOptions): VerifyResult {
     const safeFindings = findings.map((entry) => ({
       ...entry,
       message: redactText(entry.message),
-      ...(entry.evidence
-        ? { evidence: entry.evidence.map((value) => redactText(value)) }
-        : {}),
+      ...(entry.evidence ? { evidence: entry.evidence.map((value) => redactText(value)) } : {}),
     }));
     const errors = safeFindings.filter((entry) => entry.level === "error").length;
     const warnings = safeFindings.filter((entry) => entry.level === "warning").length;
@@ -352,8 +382,9 @@ export function runVerify(options: VerifyOptions): VerifyResult {
       logger.info("No findings.");
     }
     for (const entry of safeFindings) {
+      const confidence = entry.confidence ? ` (confidence: ${entry.confidence})` : "";
       const label = `[${entry.level}]`;
-      const line = `${label} ${entry.check}: ${entry.message}`;
+      const line = `${label} ${entry.check}: ${entry.message}${confidence}`;
       if (entry.level === "error") logger.error(line);
       else if (entry.level === "warning") logger.warn(line);
       else logger.info(line);
@@ -362,9 +393,7 @@ export function runVerify(options: VerifyOptions): VerifyResult {
       }
     }
     logger.info("");
-    logger.info(
-      `Summary: ${errors} errors, ${warnings} warnings, ${observations} observations.`,
-    );
+    logger.info(`Summary: ${errors} errors, ${warnings} warnings, ${observations} observations.`);
     logger.info(
       "ArchPilot checks are heuristic. They do not prove that code is secure, correct, or ready for production.",
     );

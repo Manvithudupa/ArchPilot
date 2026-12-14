@@ -26,7 +26,8 @@ describe("slugify", () => {
 
 describe("secret redaction", () => {
   it("redacts API keys and tokens", () => {
-    const input = 'const key = "sk-live-abcdefghijklmnopqrstuvwxyz"; // ghp_abcdefghijklmnopqrstuvwxyz123456';
+    const input =
+      'const key = "sk-live-abcdefghijklmnopqrstuvwxyz"; // ghp_abcdefghijklmnopqrstuvwxyz123456';
     const output = redactText(input);
     expect(output).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz");
     expect(output).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz123456");

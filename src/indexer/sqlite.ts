@@ -1,20 +1,39 @@
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import type { FileRecord } from "../types.js";
 import { rowToRecord, type FileRow } from "./rows.js";
 import { SCHEMA_SQL } from "./schema.js";
 import type { RepositoryIndex } from "./types.js";
 
+const require = createRequire(import.meta.url);
+type DatabaseConstructor = typeof Database;
+
+/**
+ * Native backend. better-sqlite3 is loaded lazily so a broken or missing
+ * native binding does not stop ArchPilot from falling back to node:sqlite.
+ */
 export class SqliteIndex implements RepositoryIndex {
   readonly backend = "better-sqlite3";
   private readonly db: Database.Database;
 
   constructor(databasePath: string) {
     mkdirSync(dirname(databasePath), { recursive: true });
-    this.db = new Database(databasePath);
-    this.db.pragma("journal_mode = WAL");
-    this.db.exec(SCHEMA_SQL);
+    const DatabaseConstructor = require("better-sqlite3") as DatabaseConstructor;
+    const database = new DatabaseConstructor(databasePath);
+    try {
+      database.pragma("journal_mode = WAL");
+      database.exec(SCHEMA_SQL);
+      this.db = database;
+    } catch (error) {
+      try {
+        database.close();
+      } catch {
+        // Preserve the original failure.
+      }
+      throw error;
+    }
   }
 
   upsertFiles(files: FileRecord[]): void {
@@ -71,8 +90,7 @@ export class SqliteIndex implements RepositoryIndex {
 
   getFile(relPath: string): FileRecord | null {
     const row = this.db.prepare("SELECT * FROM files WHERE rel_path = ?").get(relPath) as
-      | FileRow
-      | undefined;
+      FileRow | undefined;
     return row ? rowToRecord(row) : null;
   }
 
@@ -99,14 +117,15 @@ export class SqliteIndex implements RepositoryIndex {
 
   setMeta(key: string, value: string): void {
     this.db
-      .prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .prepare(
+        "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      )
       .run(key, value);
   }
 
   getMeta(key: string): string | null {
     const row = this.db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as
-      | { value: string }
-      | undefined;
+      { value: string } | undefined;
     return row?.value ?? null;
   }
 

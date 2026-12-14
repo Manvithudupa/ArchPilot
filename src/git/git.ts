@@ -76,10 +76,7 @@ export function getChangedFiles(root: string): string[] {
 }
 
 export function getRecentFiles(root: string): string[] {
-  const result = runGit(
-    ["log", "-n", "10", "--name-only", "--pretty=format:"],
-    root,
-  );
+  const result = runGit(["log", "-n", "10", "--name-only", "--pretty=format:"], root);
   if (!result.ok) return [];
   const files = result.output
     .split(/\r?\n/)

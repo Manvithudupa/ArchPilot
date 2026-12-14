@@ -39,9 +39,12 @@ export function redactText(input: string): string {
   output = output.replace(SECRET_ASSIGNMENT, (_match, prefix: string, quote: string) => {
     return `${prefix}${quote}[REDACTED]${quote}`;
   });
-  output = output.replace(URL_CREDENTIALS, (_match, prefix: string, _secret: string, at: string) => {
-    return `${prefix}[REDACTED]${at}`;
-  });
+  output = output.replace(
+    URL_CREDENTIALS,
+    (_match, prefix: string, _secret: string, at: string) => {
+      return `${prefix}[REDACTED]${at}`;
+    },
+  );
   return output;
 }
 

@@ -1,6 +1,13 @@
 import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { archpilotPaths, loadConfig, type ArchPilotConfig } from "../config/config.js";
+import {
+  archpilotPaths,
+  findLegacyDirectory,
+  legacyMigrationMessage,
+  loadConfig,
+  type ArchPilotConfig,
+} from "../config/config.js";
+import { IndexError } from "../errors.js";
 import { getGitSummary, isGitAvailable, findRepositoryRoot } from "../git/git.js";
 import { openIndex } from "../indexer/openIndex.js";
 import { createLogger, printJson } from "../output/logger.js";
@@ -36,7 +43,7 @@ export interface DoctorResult {
 
 function canWriteDirectory(path: string): boolean {
   try {
-    const probe = join(path, `.archipilot-doctor-${process.pid}.tmp`);
+    const probe = join(path, `.archpilot-doctor-${process.pid}.tmp`);
     writeFileSync(probe, "ok", "utf8");
     rmSync(probe, { force: true });
     return true;
@@ -70,7 +77,7 @@ export function runDoctor(options: DoctorOptions): DoctorResult {
     name: "repository",
     status: gitRoot ? "ok" : "warning",
     message: gitRoot
-      ? `Git repository detected at ${gitRoot}.`
+      ? "Git repository detected. Paths are reported relative to the repository root."
       : "Not inside a Git repository. ArchPilot uses the current directory as the repository root.",
     ...(gitRoot ? {} : { fix: "Run `git init` if you want Git-based checks." }),
   });
@@ -88,7 +95,17 @@ export function runDoctor(options: DoctorOptions): DoctorResult {
       name: "configuration",
       status: "error",
       message: (error as Error).message.split("\n")[0] ?? "Configuration is invalid.",
-      fix: "Fix .archipilot/config.json or run `archpilot init --force`.",
+      fix: "Fix .archpilot/config.json or run `archpilot init --force`.",
+    });
+  }
+
+  const legacy = findLegacyDirectory(root);
+  if (legacy) {
+    checks.push({
+      name: "legacy-directory",
+      status: "warning",
+      message: legacyMigrationMessage(),
+      fix: "Review the old directory and rename it to .archpilot yourself. ArchPilot never moves user data automatically.",
     });
   }
 
@@ -96,14 +113,14 @@ export function runDoctor(options: DoctorOptions): DoctorResult {
     checks.push({
       name: "directories",
       status: "warning",
-      message: "The .archipilot directory does not exist.",
+      message: "The .archpilot directory does not exist.",
       fix: "Run `archpilot init`.",
     });
   } else {
     checks.push({
       name: "directories",
       status: "ok",
-      message: "The .archipilot directory exists.",
+      message: "The .archpilot directory exists.",
     });
   }
 
@@ -126,11 +143,15 @@ export function runDoctor(options: DoctorOptions): DoctorResult {
         message: `Local index is readable (${count} files, ${backend}).`,
       });
     } catch (error) {
+      const firstLine = (error as Error).message.split(/\r?\n/)[0] ?? "unknown error";
       checks.push({
         name: "index",
         status: "error",
-        message: `Local index is not readable: ${(error as Error).message}`,
-        fix: "Run `archpilot analyze --full` to rebuild the index.",
+        message: `Local index is not readable: ${firstLine}`,
+        fix:
+          error instanceof IndexError && error.hint
+            ? error.hint
+            : "Run `archpilot analyze --full` to rebuild the index.",
       });
     }
   }
@@ -203,7 +224,9 @@ export function runDoctor(options: DoctorOptions): DoctorResult {
         name: "provider",
         status: status.configured ? "ok" : "warning",
         message: `Provider: ${status.name}${details.length > 0 ? ` (${details.join(", ")})` : ""}. ${status.message}`,
-        ...(status.configured ? {} : { fix: "Set ARCHPILOT_API_KEY or the provider-specific API key in your environment." }),
+        ...(status.configured
+          ? {}
+          : { fix: "Set ARCHPILOT_API_KEY or the provider-specific API key in your environment." }),
       });
     }
   } else {
@@ -215,15 +238,16 @@ export function runDoctor(options: DoctorOptions): DoctorResult {
   }
 
   if (existsSync(paths.reportsDir) && existsSync(paths.generatedDir)) {
-    const writable =
-      canWriteDirectory(paths.reportsDir) && canWriteDirectory(paths.generatedDir);
+    const writable = canWriteDirectory(paths.reportsDir) && canWriteDirectory(paths.generatedDir);
     checks.push({
       name: "generated-files",
       status: writable ? "ok" : "error",
       message: writable
         ? "Generated reports and context directories are writable."
         : "Generated reports or context files are not writable.",
-      ...(writable ? {} : { fix: "Check directory permissions for .archipilot/reports and .archipilot/generated." }),
+      ...(writable
+        ? {}
+        : { fix: "Check directory permissions for .archpilot/reports and .archpilot/generated." }),
     });
   } else if (existsSync(paths.dir)) {
     checks.push({
@@ -236,7 +260,7 @@ export function runDoctor(options: DoctorOptions): DoctorResult {
 
   const agentsPath = join(root, "AGENTS.md");
   if (existsSync(agentsPath)) {
-    let writable = false;
+    let writable: boolean;
     try {
       const fileStat = statSync(agentsPath);
       writable = (fileStat.mode & 0o200) !== 0 || canWriteDirectory(root);
@@ -246,7 +270,9 @@ export function runDoctor(options: DoctorOptions): DoctorResult {
     checks.push({
       name: "agents-file",
       status: writable ? "ok" : "warning",
-      message: writable ? "AGENTS.md is present and writable." : "AGENTS.md exists but may not be writable.",
+      message: writable
+        ? "AGENTS.md is present and writable. ArchPilot does not overwrite a user-owned file."
+        : "AGENTS.md exists but may not be writable.",
     });
   }
 

@@ -145,7 +145,6 @@ export function walkRepository(
           ? isIndexCandidate(relPath)
           : isAlwaysIndexed(relPath) || matchesInclude(relPath, config.include);
       if (!included && !isSupportedSource(language)) continue;
-      if (!included && !isSupportedSource(language)) continue;
 
       const tooLarge = fileStat.size > maxBytes;
       if (tooLarge) stats.tooLarge += 1;
@@ -182,6 +181,9 @@ export function walkRepository(
 
   if (!existsSync(absoluteRoot)) {
     notes.push("The repository root does not exist.");
+  }
+  if (matcher.isIgnored(".archpilot", true)) {
+    ignoredDirectories.add(".archpilot");
   }
 
   stats.ignoredDirectories = [...ignoredDirectories].sort().slice(0, 50);

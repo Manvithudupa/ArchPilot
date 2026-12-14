@@ -22,9 +22,19 @@ export class NodeSqliteIndex implements RepositoryIndex {
   constructor(databasePath: string) {
     mkdirSync(dirname(databasePath), { recursive: true });
     const { DatabaseSync: Database } = require("node:sqlite") as NodeSqliteModule;
-    this.db = new Database(databasePath);
-    this.db.exec("PRAGMA journal_mode = WAL");
-    this.db.exec(SCHEMA_SQL);
+    const database = new Database(databasePath);
+    try {
+      database.exec("PRAGMA journal_mode = WAL");
+      database.exec(SCHEMA_SQL);
+      this.db = database;
+    } catch (error) {
+      try {
+        database.close();
+      } catch {
+        // Preserve the original failure.
+      }
+      throw error;
+    }
   }
 
   private transaction<T>(operation: () => T): T {
@@ -93,13 +103,14 @@ export class NodeSqliteIndex implements RepositoryIndex {
 
   getFile(relPath: string): FileRecord | null {
     const row = this.db.prepare("SELECT * FROM files WHERE rel_path = ?").get(relPath) as
-      | FileRow
-      | undefined;
+      FileRow | undefined;
     return row ? rowToRecord(row) : null;
   }
 
   listFiles(): FileRecord[] {
-    const rows = this.db.prepare("SELECT * FROM files ORDER BY rel_path").all() as unknown as FileRow[];
+    const rows = this.db
+      .prepare("SELECT * FROM files ORDER BY rel_path")
+      .all() as unknown as FileRow[];
     return rows.map(rowToRecord);
   }
 
@@ -117,21 +128,21 @@ export class NodeSqliteIndex implements RepositoryIndex {
 
   count(): number {
     const row = this.db.prepare("SELECT COUNT(*) AS count FROM files").get() as
-      | { count: number }
-      | undefined;
+      { count: number } | undefined;
     return row?.count ?? 0;
   }
 
   setMeta(key: string, value: string): void {
     this.db
-      .prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .prepare(
+        "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      )
       .run(key, value);
   }
 
   getMeta(key: string): string | null {
     const row = this.db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as
-      | { value: string }
-      | undefined;
+      { value: string } | undefined;
     return row?.value ?? null;
   }
 

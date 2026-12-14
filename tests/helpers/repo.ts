@@ -14,7 +14,7 @@ export function writeRepoFiles(root: string, files: Record<string, string>): voi
 }
 
 export function createTempRepo(files: Record<string, string> = {}): string {
-  const root = mkdtempSync(join(tmpdir(), "archipilot-test-"));
+  const root = mkdtempSync(join(tmpdir(), "archpilot-test-"));
   roots.push(root);
   writeRepoFiles(root, files);
   return root;

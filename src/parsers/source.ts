@@ -27,7 +27,11 @@ function setFlag(flags: Record<string, boolean>, name: string, condition: boolea
 }
 
 function parseJavaScript(content: string, parsed: MutableParse): void {
-  addMatches(parsed.imports, content, /(?:^|\n)\s*(?:import|export)\s+[^;'"]*?\s+from\s*["']([^"']+)["']/g);
+  addMatches(
+    parsed.imports,
+    content,
+    /(?:^|\n)\s*(?:import|export)\s+[^;'"]*?\s+from\s*["']([^"']+)["']/g,
+  );
   addMatches(parsed.imports, content, /(?:^|\n)\s*import\s*["']([^"']+)["']/g);
   addMatches(parsed.imports, content, /\brequire\(\s*["']([^"']+)["']\s*\)/g);
   addMatches(parsed.imports, content, /\bimport\(\s*["']([^"']+)["']\s*\)/g);
@@ -60,21 +64,41 @@ function parseJavaScript(content: string, parsed: MutableParse): void {
 
   setFlag(parsed.flags, "tryCatch", /\btry\s*\{[\s\S]*?\bcatch\s*(?:\(|\{)/.test(content));
   setFlag(parsed.flags, "customError", /class\s+[A-Za-z_$][\w$]*Error\b/.test(content));
-  setFlag(parsed.flags, "consoleLogging", /\bconsole\.(?:log|error|warn|info|debug)\s*\(/.test(content));
-  setFlag(parsed.flags, "logger", /\b(?:logger|log|pino|winston)\.(?:info|error|warn|debug)\s*\(/.test(content));
-  setFlag(parsed.flags, "validation", /\b(?:zod|z\.object|joi|yup|class-validator|express-validator)\b/.test(content));
+  setFlag(
+    parsed.flags,
+    "consoleLogging",
+    /\bconsole\.(?:log|error|warn|info|debug)\s*\(/.test(content),
+  );
+  setFlag(
+    parsed.flags,
+    "logger",
+    /\b(?:logger|log|pino|winston)\.(?:info|error|warn|debug)\s*\(/.test(content),
+  );
+  setFlag(
+    parsed.flags,
+    "validation",
+    /\b(?:zod|z\.object|joi|yup|class-validator|express-validator)\b/.test(content),
+  );
   setFlag(
     parsed.flags,
     "jsonResponse",
-    /NextResponse\.json\s*\(|NextResponse\.redirect\s*\(|\bres\.(?:status\([^)]*\)\.)?json\s*\(|jsonResponse\s*\(|@nestjs\/(?:common|core)/.test(content),
+    /NextResponse\.json\s*\(|NextResponse\.redirect\s*\(|\bres\.(?:status\([^)]*\)\.)?json\s*\(|jsonResponse\s*\(|@nestjs\/(?:common|core)/.test(
+      content,
+    ),
   );
   setFlag(
     parsed.flags,
     "dbAccess",
-    /\bprisma\.|@prisma\/client|\bdrizzle\b|\btypeorm\b|\bmongoose\b|\bknex\b|new\s+Pool\s*\(|\bsql`/.test(content),
+    /\bprisma\.|@prisma\/client|\bdrizzle\b|\btypeorm\b|\bmongoose\b|\bknex\b|new\s+Pool\s*\(|\bsql`/.test(
+      content,
+    ),
   );
   setFlag(parsed.flags, "httpClient", /\bfetch\s*\(|\baxios\./.test(content));
-  setFlag(parsed.flags, "decorators", /@(?:Controller|Injectable|Module|Get|Post|Put|Delete)\s*\(/.test(content));
+  setFlag(
+    parsed.flags,
+    "decorators",
+    /@(?:Controller|Injectable|Module|Get|Post|Put|Delete)\s*\(/.test(content),
+  );
 }
 
 function parsePython(content: string, parsed: MutableParse): void {
@@ -92,9 +116,15 @@ function parsePython(content: string, parsed: MutableParse): void {
   setFlag(
     parsed.flags,
     "jsonResponse",
-    /JSONResponse\s*\(|jsonify\s*\(|JsonResponse\s*\(|@app\.(?:get|post|put|delete)|@router\.(?:get|post|put|delete)/.test(content),
+    /JSONResponse\s*\(|jsonify\s*\(|JsonResponse\s*\(|@app\.(?:get|post|put|delete)|@router\.(?:get|post|put|delete)/.test(
+      content,
+    ),
   );
-  setFlag(parsed.flags, "dbAccess", /\bsession\.|\.objects\.|SQLAlchemy|sqlalchemy|\.execute\s*\(|\.query\s*\(/.test(content));
+  setFlag(
+    parsed.flags,
+    "dbAccess",
+    /\bsession\.|\.objects\.|SQLAlchemy|sqlalchemy|\.execute\s*\(|\.query\s*\(/.test(content),
+  );
   setFlag(parsed.flags, "httpClient", /\brequests\.|httpx\.|aiohttp\./.test(content));
 }
 

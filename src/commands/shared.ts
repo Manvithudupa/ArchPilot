@@ -26,11 +26,17 @@ export function writeGeneratedFile(path: string, content: string): void {
   writeFileSync(path, redactText(content), "utf8");
 }
 
-export function parsePositiveInteger(value: string | undefined, optionName: string): number | undefined {
+export function parsePositiveInteger(
+  value: string | undefined,
+  optionName: string,
+): number | undefined {
   if (value === undefined) return undefined;
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 200) {
-    throw new CliError(`${optionName} must be an integer between 1 and 200.`);
+    throw new CliError(`${optionName} must be an integer between 1 and 200.`, {
+      exitCode: 2,
+      hint: "Pass a whole number from 1 to 200.",
+    });
   }
   return parsed;
 }
@@ -48,9 +54,12 @@ export function openProject(cwd: string): OpenedProject {
   const config = loadConfig(root);
   const summary = loadSummary(root);
   if (!summary) {
-    throw new IndexError("No repository index found. ArchPilot has not analyzed this repository yet.", {
-      hint: "Run `archpilot analyze` first.",
-    });
+    throw new IndexError(
+      "No repository index found. ArchPilot has not analyzed this repository yet.",
+      {
+        hint: "Run `archpilot analyze` first.",
+      },
+    );
   }
   const paths = archpilotPaths(root);
   if (!existsSync(paths.database)) {
@@ -62,6 +71,7 @@ export function openProject(cwd: string): OpenedProject {
   try {
     index = openIndex(paths.database);
   } catch (error) {
+    if (error instanceof IndexError) throw error;
     throw new IndexError(`The local index cannot be opened: ${(error as Error).message}`, {
       hint: "Run `archpilot analyze --full` to rebuild the index.",
       cause: error,
@@ -79,14 +89,15 @@ export function relativeDisplay(root: string, absolutePath: string): string {
 }
 
 export function selectProtectedFiles(summary: ProjectSummary, files: FileRecord[]): string[] {
-  const protectedPatterns = /(?:^|\/)(?:package\.json|tsconfig\.json|go\.mod|pyproject\.toml|docker-compose\.ya?ml|schema\.prisma|agents\.md|claude\.md)$|(?:^|\/)(?:migrations?|\.github\/workflows|prisma)\//i;
+  const protectedPatterns =
+    /(?:^|\/)(?:package\.json|tsconfig\.json|go\.mod|pyproject\.toml|docker-compose\.ya?ml|schema\.prisma|agents\.md|claude\.md)$|(?:^|\/)(?:migrations?|\.github\/workflows|prisma)\//i;
   const fromRisk = summary.highRiskPaths.filter((path) => protectedPatterns.test(path));
   const fromFiles = files
     .filter((file) => file.role === "config" || file.role === "manifest" || file.role === "model")
     .map((file) => file.relPath)
     .filter((path) => protectedPatterns.test(path));
   const fixed = [
-    ".archipilot/config.json",
+    ".archpilot/config.json",
     "AGENTS.md",
     "package.json",
     "tsconfig.json",

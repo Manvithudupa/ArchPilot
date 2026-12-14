@@ -1,3 +1,5 @@
+import { chmodSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDefaultConfig } from "../../src/config/config.js";
 import { createIgnoreMatcher, matchesInclude } from "../../src/scanner/ignore.js";
@@ -18,6 +20,11 @@ describe("scanner", () => {
       "dist/bundle.js": "console.log(1);\n",
       "coverage/out.js": "console.log(1);\n",
       ".env": "SECRET=value\n",
+      ".env.local": "LOCAL_SECRET=value\n",
+      ".npmrc": "//registry.npmjs.org/:_authToken=npm_secret_token_value\n",
+      "keys/id_rsa": "-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----\n",
+      "config/credentials.json": '{"password":"do-not-read"}\n',
+      "assets/logo.png": "\u0000\u0001binary\u0000",
       "README.md": "# Demo\n",
       "docs/guide.md": "# Guide\n",
     });
@@ -33,7 +40,12 @@ describe("scanner", () => {
     expect(paths.some((path) => path.startsWith("dist/"))).toBe(false);
     expect(paths.some((path) => path.startsWith("coverage/"))).toBe(false);
     expect(paths).not.toContain(".env");
-    expect(result.stats.sensitive).toBeGreaterThanOrEqual(1);
+    expect(paths).not.toContain(".env.local");
+    expect(paths).not.toContain(".npmrc");
+    expect(paths).not.toContain("keys/id_rsa");
+    expect(paths).not.toContain("config/credentials.json");
+    expect(paths).not.toContain("assets/logo.png");
+    expect(result.stats.sensitive).toBeGreaterThanOrEqual(5);
     expect(result.stats.unsupported).toBeGreaterThanOrEqual(1);
     expect(result.stats.ignoredFiles).toBeGreaterThanOrEqual(2);
     expect(result.stats.ignoredDirectories).toContain("node_modules");
@@ -101,4 +113,55 @@ describe("scanner", () => {
     expect(result.files).toEqual([]);
     expect(result.stats.filesConsidered).toBe(0);
   });
+
+  it("respects .archpilotignore and ignores generated ArchPilot directories", () => {
+    const root = createTempRepo({
+      ".archpilotignore": "src/generated/**\n",
+      "src/keep.ts": "export const keep = 1;\n",
+      "src/generated/hidden.ts": "export const hidden = 1;\n",
+      ".archpilot/index/archpilot.sqlite": "not a database",
+      ".archpilot/generated/task.md": "generated",
+    });
+    const result = walkRepository(root, createDefaultConfig());
+    const paths = result.files.map((file) => file.relPath);
+    expect(paths).toContain("src/keep.ts");
+    expect(paths).not.toContain("src/generated/hidden.ts");
+    expect(paths.some((path) => path.startsWith(".archpilot/"))).toBe(false);
+    expect(result.stats.ignoredDirectories).toContain(".archpilot");
+  });
+
+  it("skips symlinks instead of following them", () => {
+    const root = createTempRepo({
+      "src/real.ts": "export const real = 1;\n",
+      "outside.txt": "outside data\n",
+    });
+    try {
+      symlinkSync(join(root, "outside.txt"), join(root, "src", "link.ts"));
+    } catch {
+      return;
+    }
+    const result = walkRepository(root, createDefaultConfig());
+    const paths = result.files.map((file) => file.relPath);
+    expect(paths).toContain("src/real.ts");
+    expect(paths).not.toContain("src/link.ts");
+    expect(result.stats.symlinks).toBeGreaterThanOrEqual(1);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "marks unreadable files without crashing the scan",
+    () => {
+      const root = createTempRepo({
+        "src/readable.ts": "export const readable = 1;\n",
+        "src/unreadable.ts": "export const secret = 1;\n",
+      });
+      chmodSync(join(root, "src", "unreadable.ts"), 0o000);
+      try {
+        const result = walkRepository(root, createDefaultConfig());
+        expect(result.files.map((file) => file.relPath)).toContain("src/unreadable.ts");
+        expect(result.notes.every((note) => typeof note === "string")).toBe(true);
+      } finally {
+        chmodSync(join(root, "src", "unreadable.ts"), 0o644);
+      }
+    },
+  );
 });

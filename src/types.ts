@@ -162,10 +162,17 @@ export interface ProjectSummary {
   ignoredDirectories: string[];
 }
 
+export type Confidence = "high" | "medium" | "low";
+
+export type Relation = "direct" | "indirect";
+
 export interface RankedFile {
   file: FileRecord;
   score: number;
   reasons: string[];
+  evidence: string[];
+  confidence: Confidence;
+  relation: Relation;
 }
 
 export interface AgentRuleFile {

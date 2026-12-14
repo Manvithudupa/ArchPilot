@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import picomatch from "picomatch";
-import { DEFAULT_CONFIG } from "../config/config.js";
+import { DEFAULT_CONFIG, LEGACY_DIRECTORY_NAME } from "../config/config.js";
 import {
   baseName,
   isConfigFile,
@@ -18,7 +18,8 @@ export const DEFAULT_IGNORED_DIRECTORIES = new Set([
   "build",
   "coverage",
   ".next",
-  ".archipilot",
+  ".archpilot",
+  LEGACY_DIRECTORY_NAME,
   ".turbo",
   ".cache",
   ".parcel-cache",
@@ -37,6 +38,9 @@ export const DEFAULT_IGNORED_DIRECTORIES = new Set([
   ".idea",
   ".vscode",
   ".gradle",
+  ".ssh",
+  ".aws",
+  ".gnupg",
   "out",
   "obj",
 ]);
@@ -93,7 +97,7 @@ export interface IgnoreMatcher {
 export function createIgnoreMatcher(root: string, configIgnore: string[] = []): IgnoreMatcher {
   const rawPatterns = [
     ...readIgnoreFile(join(root, ".gitignore")),
-    ...readIgnoreFile(join(root, ".archipilotignore")),
+    ...readIgnoreFile(join(root, ".archpilotignore")),
     ...configIgnore,
   ];
   const patterns = rawPatterns

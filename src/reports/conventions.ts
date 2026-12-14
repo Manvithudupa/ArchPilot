@@ -8,7 +8,11 @@ function matchingRules(rules: EvidenceRule[], pattern: RegExp): EvidenceRule[] {
 function renderRules(rules: EvidenceRule[]): string[] {
   if (rules.length === 0) return ["- Not detected from repository evidence."];
   return rules.map((rule) => {
-    const evidence = rule.evidence.length > 0 ? ` (evidence: ${rule.evidence.map(inlineCode).join(", ")})` : "";
+    const confidence = rule.evidence.length >= 2 ? "high" : "medium";
+    const evidence =
+      rule.evidence.length > 0
+        ? ` (confidence: ${confidence}; evidence: ${rule.evidence.map(inlineCode).join(", ")})`
+        : "";
     return `- ${rule.text}${evidence}`;
   });
 }
@@ -24,10 +28,9 @@ export function buildConventionsReport(summary: ProjectSummary): string {
     "",
     "### Naming",
     "",
-    `- File naming style: **${conventions.namingStyle}**`,
-    ...(conventions.namingEvidence.length > 0
-      ? [`- Examples: ${conventions.namingEvidence.map(inlineCode).join(", ")}`]
-      : []),
+    `- File naming style: **${conventions.namingStyle}** (confidence: ${
+      conventions.namingEvidence.length >= 3 ? "high" : "medium"
+    }; evidence: ${conventions.namingEvidence.map(inlineCode).join(", ") || "no file examples"})`,
     "",
     "### File organization",
     "",
@@ -48,7 +51,9 @@ export function buildConventionsReport(summary: ProjectSummary): string {
     "",
     ...renderRules(matchingRules(conventions.rules, /error|try\/catch/i)),
     ...(matchingRules(conventions.rules, /error|try\/catch/i).length === 0
-      ? conventions.unknowns.filter((unknown) => /error/i.test(unknown)).map((unknown) => `- ${unknown}`)
+      ? conventions.unknowns
+          .filter((unknown) => /error/i.test(unknown))
+          .map((unknown) => `- ${unknown}`)
       : []),
     "",
     "### Logging",
@@ -85,7 +90,9 @@ export function buildConventionsReport(summary: ProjectSummary): string {
     "",
     `- TypeScript strict mode: ${summary.manifests.includes("tsconfig.json") ? "detected in tsconfig.json" : "not confirmed"}.`,
     ...(summary.packageManager ? [`- Package manager: ${summary.packageManager}`] : []),
-    ...(conventions.commands.lint ? [`- Lint: ${inlineCode(conventions.commands.lint)}`] : ["- Lint command: not detected."]),
+    ...(conventions.commands.lint
+      ? [`- Lint: ${inlineCode(conventions.commands.lint)}`]
+      : ["- Lint command: not detected."]),
     ...(conventions.commands.format
       ? [`- Format: ${inlineCode(conventions.commands.format)}`]
       : ["- Format command: not detected."]),
@@ -113,6 +120,11 @@ export function buildConventionsReport(summary: ProjectSummary): string {
         ? conventions.unknowns.map((unknown) => `- ${unknown}`)
         : ["- No unknown conventions were recorded."],
     ),
+    ...section("Needs human review", [
+      "- A detected rule is an observation, not an enforced policy. Confirm it with the maintainers before you rely on it.",
+      "- Absence of a rule does not mean the repository allows any pattern.",
+      "- Re-run `archpilot analyze` after large code changes; reports are static snapshots.",
+    ]),
   );
 
   lines.push(

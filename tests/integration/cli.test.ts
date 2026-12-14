@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanupTempRepos, createTempRepo } from "../helpers/repo.js";
@@ -15,6 +15,16 @@ function runCli(args: string[], cwd: string): string {
     cwd,
     encoding: "utf8",
     timeout: 30_000,
+    env: { ...process.env, NO_COLOR: "1" },
+  });
+}
+
+function runCliResult(args: string[], cwd: string) {
+  return spawnSync(process.execPath, [tsxCli, cliEntry, ...args], {
+    cwd,
+    encoding: "utf8",
+    timeout: 30_000,
+    env: { ...process.env, NO_COLOR: "1" },
   });
 }
 
@@ -33,6 +43,72 @@ describe("CLI", () => {
     expect(help).toContain("doctor");
   });
 
+  it("documents common options and exit codes for every command", () => {
+    for (const command of ["init", "analyze", "context", "plan", "verify", "doctor"]) {
+      const help = runCli([command, "--help"], projectRoot);
+      expect(help, command).toContain("--json");
+      expect(help, command).toContain("--no-color");
+      expect(help, command).toContain("--verbose");
+      expect(help, command).toContain("Exit codes:");
+      expect(help, command).toContain("3  unexpected internal error");
+    }
+    expect(runCli(["analyze", "--help"], projectRoot)).toContain("--write-agents");
+    expect(runCli(["context", "--help"], projectRoot)).toContain("--include-low-confidence");
+    expect(runCli(["verify", "--help"], projectRoot)).toContain("1  one or more error findings");
+  }, 30_000);
+
+  it("prints JSON only for configuration errors and uses exit code 2", () => {
+    const root = createTempRepo();
+    const result = runCliResult(["verify", "--json"], root);
+    expect(result.status).toBe(2);
+    const payload = JSON.parse(result.stdout) as {
+      ok: boolean;
+      error: { message: string; exitCode: number };
+    };
+    expect(payload.ok).toBe(false);
+    expect(payload.error.exitCode).toBe(2);
+    expect(result.stdout.trim().startsWith("{")).toBe(true);
+    expect(result.stderr.trim()).toBe("");
+  });
+
+  it("returns exit code 1 for verification findings", () => {
+    const root = createTempRepo({
+      "package.json": JSON.stringify({ name: "exit-demo", scripts: { test: "vitest run" } }),
+      "src/index.ts": "export const value = 1;\n",
+    });
+    runCli(["init", "--json"], root);
+    runCli(["analyze", "--json"], root);
+    rmSync(join(root, "package.json"));
+    const result = runCliResult(["verify", "--json"], root);
+    expect(result.status).toBe(1);
+    const payload = JSON.parse(result.stdout) as { exitCode: number; errors: number };
+    expect(payload.exitCode).toBe(1);
+    expect(payload.errors).toBeGreaterThan(0);
+  });
+
+  it("works in an empty non-Git directory and honors --write-agents", () => {
+    const root = createTempRepo();
+    const init = JSON.parse(runCli(["init", "--json", "--no-color"], root)) as {
+      ok: boolean;
+    };
+    expect(init.ok).toBe(true);
+    const analyze = JSON.parse(runCli(["analyze", "--json", "--write-agents"], root)) as {
+      agentsAction: string;
+    };
+    expect(analyze.agentsAction).toBe("created");
+    expect(existsSync(join(root, "AGENTS.md"))).toBe(true);
+    const doctor = JSON.parse(runCli(["doctor", "--json"], root)) as {
+      checks: { name: string; status: string }[];
+    };
+    expect(doctor.checks.find((check) => check.name === "repository")?.status).toBe("warning");
+  });
+
+  it("writes no ANSI color codes with --no-color", () => {
+    const root = createTempRepo();
+    const output = runCli(["init", "--no-color"], root);
+    expect(output).not.toContain("\u001b[");
+  });
+
   it("accepts --json after and before subcommands", () => {
     const root = createTempRepo({
       "package.json": JSON.stringify({ name: "cli-demo", scripts: { test: "vitest run" } }),
@@ -42,13 +118,13 @@ describe("CLI", () => {
     const initOutput = runCli(["init", "--json"], root);
     const init = JSON.parse(initOutput) as { ok: boolean; created: string[] };
     expect(init.ok).toBe(true);
-    expect(init.created).toContain(".archipilot/config.json");
+    expect(init.created).toContain(".archpilot/config.json");
 
     const analyzeOutput = runCli(["--json", "analyze"], root);
     const analyze = JSON.parse(analyzeOutput) as { ok: boolean; counts: { indexed: number } };
     expect(analyze.ok).toBe(true);
     expect(analyze.counts.indexed).toBeGreaterThan(0);
-    expect(existsSync(join(root, ".archipilot", "reports", "architecture.md"))).toBe(true);
+    expect(existsSync(join(root, ".archpilot", "reports", "architecture.md"))).toBe(true);
 
     const verifyOutput = runCli(["verify", "--json"], root);
     const verify = JSON.parse(verifyOutput) as { exitCode: number; findings: unknown[] };

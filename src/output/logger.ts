@@ -18,9 +18,7 @@ export interface Logger {
 
 export function createLogger(options: LoggerOptions = {}): Logger {
   const useColor =
-    options.color !== false &&
-    process.env.NO_COLOR === undefined &&
-    process.env.TERM !== "dumb";
+    options.color !== false && process.env.NO_COLOR === undefined && process.env.TERM !== "dumb";
   if (!useColor) chalk.level = 0;
 
   const write = (message: string): void => {

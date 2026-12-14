@@ -17,7 +17,9 @@ export function buildAgentsMarkdown(summary: ProjectSummary): string {
     ...(summary.languages.length > 0
       ? [`- Languages: ${summary.languages.map((entry) => entry.language).join(", ")}`]
       : []),
-    ...(summary.frameworks.length > 0 ? [`- Frameworks and tools: ${summary.frameworks.join(", ")}`] : []),
+    ...(summary.frameworks.length > 0
+      ? [`- Frameworks and tools: ${summary.frameworks.join(", ")}`]
+      : []),
     ...(summary.packageManager ? [`- Package manager: ${summary.packageManager}`] : []),
     `- Source files: ${summary.fileCounts.source}`,
     `- Test files: ${summary.fileCounts.tests}`,
@@ -27,15 +29,18 @@ export function buildAgentsMarkdown(summary: ProjectSummary): string {
     ...Object.entries(summary.conventions.commands)
       .filter(([, command]) => typeof command === "string")
       .map(([name, command]) => `- ${name}: ${inlineCode(command as string)}`),
-    "- Architecture report: `.archipilot/reports/architecture.md`",
-    "- Conventions report: `.archipilot/reports/conventions.md`",
+    "- Architecture report: `.archpilot/reports/architecture.md`",
+    "- Conventions report: `.archpilot/reports/conventions.md`",
+    "- This file is user-owned when it exists at the repository root. ArchPilot writes a generated copy to `.archpilot/generated/AGENTS.md` unless root writes are enabled.",
     "",
     "## Repository rules",
     "",
     ...(summary.conventions.rules.length > 0
       ? summary.conventions.rules.map((rule) => {
           const evidence =
-            rule.evidence.length > 0 ? ` (evidence: ${rule.evidence.map(inlineCode).join(", ")})` : "";
+            rule.evidence.length > 0
+              ? ` (evidence: ${rule.evidence.map(inlineCode).join(", ")})`
+              : "";
           return `- ${rule.text}${evidence}`;
         })
       : ["- No repository-specific rules were detected. Follow existing code patterns."]),
@@ -78,7 +83,9 @@ export function buildAgentsMarkdown(summary: ProjectSummary): string {
     ...(summary.conventions.commands.test
       ? [`- ${inlineCode(summary.conventions.commands.test)}`]
       : []),
-    ...(summary.conventions.commands.lint ? [`- ${inlineCode(summary.conventions.commands.lint)}`] : []),
+    ...(summary.conventions.commands.lint
+      ? [`- ${inlineCode(summary.conventions.commands.lint)}`]
+      : []),
     ...(summary.conventions.commands.typecheck
       ? [`- ${inlineCode(summary.conventions.commands.typecheck)}`]
       : []),
