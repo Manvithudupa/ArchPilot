@@ -15,7 +15,7 @@ real service. It has routes, services, models, shared helpers, and tests.
 
 - Validate request bodies before calling a service.
 - Send email through `src/lib/email.ts`.
-- Never commit real credentials. The `.env` file is local only.
+- never commit real credentials. The `.env` file is local only; `.env.example` holds fake placeholders.
 
 ## Checks
 

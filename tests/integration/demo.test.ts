@@ -130,6 +130,7 @@ describe("demo repository", () => {
     try {
       const indexed = index.listFiles().map((file) => file.relPath);
       expect(indexed).not.toContain(".env");
+      expect(indexed).not.toContain(".env.example");
       expect(indexed).not.toContain("node_modules/express/index.js");
       expect(indexed).toContain("src/services/payment-service.ts");
     } finally {

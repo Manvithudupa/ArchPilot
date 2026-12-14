@@ -7,4 +7,3 @@ coverage/
 .smoke-local/
 *.tgz
 .DS_Store
-!examples/demo-repo/.env
