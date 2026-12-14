@@ -105,7 +105,17 @@ try {
   }
 
   const help = runCli(["--help"]);
-  for (const command of ["init", "analyze", "context", "plan", "verify", "doctor"]) {
+  for (const command of [
+    "init",
+    "analyze",
+    "context",
+    "readiness",
+    "context-diff",
+    "feedback",
+    "plan",
+    "verify",
+    "doctor",
+  ]) {
     if (!help.includes(command)) throw new Error(`--help does not list ${command}.`);
   }
 
@@ -135,6 +145,25 @@ try {
     throw new Error("context did not select src/feature-flags.ts for the feature-flag task.");
   }
 
+  const readiness = JSON.parse(runCli(["readiness", "Add feature flags", "--json"]));
+  if (!readiness.ok || typeof readiness.score !== "number") {
+    throw new Error("readiness did not return a valid score.");
+  }
+
+  const diff = JSON.parse(runCli(["context-diff", "Add feature flags", "--json"]));
+  if (!diff.ok || !Array.isArray(diff.added)) {
+    throw new Error("context-diff did not return a valid comparison.");
+  }
+
+  const feedback = JSON.parse(runCli(["feedback", "helpful", "--json"]));
+  if (!feedback.ok || feedback.action !== "recorded") {
+    throw new Error("feedback did not store a local event.");
+  }
+  const exported = JSON.parse(runCli(["feedback", "export", "--json"]));
+  if (!exported.ok || exported.action !== "exported") {
+    throw new Error("feedback export did not produce an export.");
+  }
+
   const verify = runCli(["verify", "--json"]);
   const verifyResult = JSON.parse(verify);
   if (![0, 1].includes(verifyResult.exitCode)) {
@@ -160,6 +189,9 @@ try {
   process.stdout.write(
     `  archpilot context "Add feature flags": ${context.relevantFiles.length} relevant files\n`,
   );
+  process.stdout.write(`  archpilot readiness: ${readiness.score}/100\n`);
+  process.stdout.write(`  archpilot context-diff: ok\n`);
+  process.stdout.write(`  archpilot feedback: recorded and exported locally\n`);
   process.stdout.write(`  archpilot verify: exit ${verifyResult.exitCode}\n`);
   process.stdout.write(`  archpilot doctor: ok\n`);
 } finally {

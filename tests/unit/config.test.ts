@@ -22,13 +22,15 @@ describe("configuration", () => {
       "packages/**",
       "tests/**",
       "test/**",
+      "migrations/**",
     ]);
     expect(config.ignore).toContain("node_modules/**");
     expect(config.ignore).toContain(".archpilot/**");
     expect(config.maxFileSizeKb).toBe(500);
     expect(config.provider.name).toBe("none");
-    expect(config.output).toEqual({ writeAgentsFile: false, maxContextFiles: 20 });
+    expect(config.output).toEqual({ writeAgentsFile: false, maxContextFiles: 12 });
     expect(config.ranking).toEqual({ minRelevanceScore: 3 });
+    expect(config.feedback).toEqual({ enabled: true });
   });
 
   it("accepts a valid configuration", () => {

@@ -298,6 +298,11 @@ export function runAnalyze(options: AnalyzeOptions): AnalyzeResult {
         `${summary.fileCounts.parseErrors} files could not be fully parsed; metadata was still indexed.`,
       );
     }
+    if (records.length > 20_000) {
+      warnings.push(
+        `This repository has ${records.length} indexed files. Context and readiness stay within the configured file budget, but a full analysis can take a while. Use incremental analysis after the first run.`,
+      );
+    }
 
     const durationMs = Date.now() - started;
     const safeWarnings = warnings.map((warning) => redactText(warning));

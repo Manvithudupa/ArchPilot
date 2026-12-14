@@ -87,7 +87,7 @@ describe("full TypeScript workflow", () => {
     expect(summary?.riskAreas.length).toBeGreaterThan(0);
 
     const context = runContext({ cwd: root, task: "Add team invitations", ...options });
-    expect(context.outputPath).toBe(".archpilot/generated/add-team-invitations.md");
+    expect(context.outputPath).toBe(".archpilot/generated/context-add-team-invitations.md");
     expect(context.relevantFiles.length).toBeGreaterThan(0);
     expect(context.relevantFiles[0]?.path).toBe("src/services/invitation-service.ts");
     expect(context.relevantFiles.every((file) => file.reasons.length > 0)).toBe(true);
@@ -99,13 +99,16 @@ describe("full TypeScript workflow", () => {
     const contextMarkdown = readRepoFile(root, context.outputPath as string);
     for (const heading of [
       "## Task",
-      "## Repository summary",
-      "## Relevant files",
+      "## Task interpretation",
+      "## Repository snapshot",
+      "## Read first",
+      "## Review if relevant",
+      "## Probably unrelated",
       "## Relevant exported symbols",
       "## Existing patterns to reuse",
       "## Repository rules",
-      "## Related tests and test conventions",
-      "## Sensitive or high-risk areas",
+      "## Related tests",
+      "## Risks and constraints",
       "## Files that should not be changed without review",
       "## Suggested implementation sequence",
       "## Suggested verification commands",

@@ -1,6 +1,6 @@
 {
   "name": "archpilot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Repository intelligence and context generation for AI coding agents.",
   "type": "module",
   "bin": {
@@ -35,7 +35,9 @@
     "check:names": "node scripts/check-names.mjs",
     "check:package": "node scripts/check-package.mjs",
     "verify:package": "node scripts/verify-package.mjs",
-    "prepublishOnly": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build"
+    "evals": "npm run build && tsx evals/run-evals.ts",
+    "bench": "tsx benchmarks/run-bench.ts",
+    "prepublishOnly": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run evals"
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",

@@ -152,6 +152,7 @@ const ALWAYS_INDEXED_BASENAMES = new Set([
 export function isAlwaysIndexed(relPath: string): boolean {
   const lower = relPath.toLowerCase();
   const name = baseName(lower);
+  if (/(?:^|\/)(?:migrations?|db\/migrate)\/[^/]+\.sql$/.test(lower)) return true;
   if (ALWAYS_INDEXED_BASENAMES.has(lower) || ALWAYS_INDEXED_BASENAMES.has(name)) {
     return true;
   }

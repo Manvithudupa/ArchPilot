@@ -1,0 +1,19 @@
+{
+  "expectedAction": "migrate",
+  "expectedDomain": "database",
+  "expectedReadFirst": [
+    "migrations/001_create_users.sql",
+    "migrations/002_add_team_invitations.sql"
+  ],
+  "acceptableAdditional": [],
+  "forbiddenStrong": [
+    "src/services/auth-service.ts",
+    "src/services/payment-service.ts",
+    "src/services/invitation-service.ts",
+    "src/services/reporting-service.ts"
+  ],
+  "expectedTests": [],
+  "expectedRisks": ["Database migrations"],
+  "confidenceRange": ["medium", "high"],
+  "maxFiles": 12
+}

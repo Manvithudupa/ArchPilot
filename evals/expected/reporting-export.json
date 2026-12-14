@@ -1,0 +1,15 @@
+{
+  "expectedAction": "add",
+  "expectedDomain": "reporting",
+  "expectedReadFirst": ["src/services/reporting-service.ts", "src/lib/csv-export.ts"],
+  "acceptableAdditional": ["tests/reporting-service.test.ts"],
+  "forbiddenStrong": [
+    "src/services/auth-service.ts",
+    "src/services/payment-service.ts",
+    "src/services/invitation-service.ts"
+  ],
+  "expectedTests": ["tests/reporting-service.test.ts"],
+  "expectedRisks": [],
+  "confidenceRange": ["medium", "high"],
+  "maxFiles": 12
+}

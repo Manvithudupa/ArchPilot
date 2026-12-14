@@ -21,6 +21,10 @@ export interface RankingConfig {
   minRelevanceScore: number;
 }
 
+export interface FeedbackConfig {
+  enabled: boolean;
+}
+
 export interface ArchPilotConfig {
   version: 1;
   include: string[];
@@ -29,16 +33,18 @@ export interface ArchPilotConfig {
   provider: ProviderConfig;
   output: OutputConfig;
   ranking: RankingConfig;
+  feedback: FeedbackConfig;
 }
 
 export const DEFAULT_CONFIG: ArchPilotConfig = {
   version: 1,
-  include: ["src/**", "app/**", "lib/**", "packages/**", "tests/**", "test/**"],
+  include: ["src/**", "app/**", "lib/**", "packages/**", "tests/**", "test/**", "migrations/**"],
   ignore: ["node_modules/**", "dist/**", "build/**", "coverage/**", ".next/**", ".archpilot/**"],
   maxFileSizeKb: 500,
   provider: { name: "none" },
-  output: { writeAgentsFile: false, maxContextFiles: 20 },
+  output: { writeAgentsFile: false, maxContextFiles: 12 },
   ranking: { minRelevanceScore: 3 },
+  feedback: { enabled: true },
 };
 
 /**
@@ -74,6 +80,8 @@ export function archpilotPaths(root: string) {
     reportsDir: join(dir, "reports"),
     architecture: join(dir, "reports", "architecture.md"),
     conventions: join(dir, "reports", "conventions.md"),
+    feedback: join(dir, "feedback.jsonl"),
+    feedbackExport: join(dir, "feedback-export.json"),
   };
 }
 
@@ -166,6 +174,12 @@ export function validateConfig(input: unknown): ArchPilotConfig {
     }
   }
 
+  if (input.feedback !== undefined) {
+    if (!isRecord(input.feedback) || typeof input.feedback.enabled !== "boolean") {
+      issues.push("`feedback.enabled` must be a boolean when set.");
+    }
+  }
+
   if (issues.length > 0) {
     throw new ConfigError(`Invalid ArchPilot configuration:\n- ${issues.join("\n- ")}`, {
       hint: "Fix `.archpilot/config.json` or run `archpilot init --force` for defaults.",
@@ -184,6 +198,10 @@ export function validateConfig(input: unknown): ArchPilotConfig {
   const ranking = isRecord(input.ranking)
     ? { minRelevanceScore: input.ranking.minRelevanceScore as number }
     : structuredClone(DEFAULT_CONFIG.ranking);
+  const feedback =
+    isRecord(input.feedback) && typeof input.feedback.enabled === "boolean"
+      ? { enabled: input.feedback.enabled }
+      : structuredClone(DEFAULT_CONFIG.feedback);
   return {
     version: 1,
     include: [...(input.include as string[])],
@@ -195,6 +213,7 @@ export function validateConfig(input: unknown): ArchPilotConfig {
       maxContextFiles: output.maxContextFiles as number,
     },
     ranking,
+    feedback,
   };
 }
 

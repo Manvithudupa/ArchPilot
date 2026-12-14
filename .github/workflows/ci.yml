@@ -52,6 +52,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Evaluation harness
+        run: npx tsx evals/run-evals.ts
+
       - name: Inspect package contents
         run: npm pack --dry-run
 

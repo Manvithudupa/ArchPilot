@@ -1,0 +1,50 @@
+[
+  {
+    "id": "oauth-login",
+    "task": "Add OAuth login",
+    "fixture": "examples/demo-repo",
+    "expected": "evals/expected/oauth-login.json"
+  },
+  {
+    "id": "team-invitations",
+    "task": "Add team invitations",
+    "fixture": "examples/demo-repo",
+    "expected": "evals/expected/team-invitations.json"
+  },
+  {
+    "id": "payment-refactor",
+    "task": "Refactor the payment service",
+    "fixture": "examples/demo-repo",
+    "expected": "evals/expected/payment-refactor.json"
+  },
+  {
+    "id": "input-validation",
+    "task": "Add input validation",
+    "fixture": "examples/demo-repo",
+    "expected": "evals/expected/input-validation.json"
+  },
+  {
+    "id": "reporting-export",
+    "task": "Add a reporting export",
+    "fixture": "examples/demo-repo",
+    "expected": "evals/expected/reporting-export.json"
+  },
+  {
+    "id": "permission-bug",
+    "task": "Fix a user permission bug",
+    "fixture": "examples/demo-repo",
+    "expected": "evals/expected/permission-bug.json"
+  },
+  {
+    "id": "database-migration",
+    "task": "Add a database migration",
+    "fixture": "examples/demo-repo",
+    "expected": "evals/expected/database-migration.json"
+  },
+  {
+    "id": "unrelated-feature",
+    "task": "Add WebSocket support for live cursors",
+    "fixture": "examples/demo-repo",
+    "expected": "evals/expected/unrelated-feature.json"
+  }
+]

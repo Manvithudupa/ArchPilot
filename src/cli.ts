@@ -1,10 +1,14 @@
 import { Command } from "commander";
 import { runAnalyze } from "./commands/analyze.js";
 import { runContext } from "./commands/context.js";
+import { runContextDiff } from "./commands/contextDiff.js";
 import { runDoctor } from "./commands/doctor.js";
+import { runFeedback } from "./commands/feedback.js";
 import { runInit } from "./commands/init.js";
 import { runPlan } from "./commands/plan.js";
+import { runReadiness } from "./commands/readiness.js";
 import { runVerify } from "./commands/verify.js";
+import type { FeedbackKind } from "./feedback/store.js";
 import { CliError } from "./errors.js";
 import { createLogger, printJson } from "./output/logger.js";
 import { VERSION } from "./version.js";
@@ -177,13 +181,17 @@ const contextCommand = addHelp(
       .option("--stdout", "Print the generated context instead of writing a file")
       .option(
         "--include-low-confidence",
-        "Include files below the relevance threshold and label them as low confidence",
-      ),
+        "Include review candidates in the selected list and label them as low confidence",
+      )
+      .option("--show-excluded", "List examples of files that were not selected and why")
+      .option("--explain", "Show more ranking evidence and reasons")
+      .option("--no-feedback", "Do not print the local feedback prompt"),
   ),
   [
     'archpilot context "Add OAuth login"',
     'archpilot context "Add team invitations" --stdout',
     'archpilot context "Add input validation" --include-low-confidence',
+    'archpilot context "Add OAuth login" --show-excluded --explain',
   ],
   commonExitCodes,
 ).action(async (task: string[], _options, command: Command) => {
@@ -194,6 +202,100 @@ const contextCommand = addHelp(
       maxFiles: optionString(options, "maxFiles"),
       stdout: optionBoolean(options, "stdout"),
       includeLowConfidence: optionBoolean(options, "includeLowConfidence"),
+      showExcluded: optionBoolean(options, "showExcluded"),
+      explain: optionBoolean(options, "explain"),
+      noFeedback: options.feedback === false,
+      ...common,
+    });
+  });
+});
+
+const readinessCommand = addHelp(
+  addCommonOptions(
+    program
+      .command("readiness")
+      .description("Score whether the repository is ready for an AI agent to start a task")
+      .argument("<task...>", "natural-language task description")
+      .option("--max-files <number>", "Maximum number of files to consider (1-200)")
+      .option("--stdout", "Print the readiness report instead of writing a file"),
+  ),
+  [
+    'archpilot readiness "Add OAuth login"',
+    'archpilot readiness "Refactor the payment service" --json',
+  ],
+  commonExitCodes,
+).action(async (task: string[], _options, command: Command) => {
+  await execute(command, (options, common) => {
+    runReadiness({
+      cwd: process.cwd(),
+      task: task.join(" "),
+      maxFiles: optionString(options, "maxFiles"),
+      stdout: optionBoolean(options, "stdout"),
+      ...common,
+    });
+  });
+});
+
+const contextDiffCommand = addHelp(
+  addCommonOptions(
+    program
+      .command("context-diff")
+      .description("Compare the last saved context with a fresh analysis")
+      .argument("<task...>", "natural-language task description")
+      .option("--max-files <number>", "Maximum number of files to consider (1-200)")
+      .option("--stdout", "Print the diff instead of writing a file"),
+  ),
+  [
+    'archpilot context-diff "Add OAuth login"',
+    'archpilot context-diff "Refactor the payment service" --json',
+  ],
+  commonExitCodes,
+).action(async (task: string[], _options, command: Command) => {
+  await execute(command, (options, common) => {
+    runContextDiff({
+      cwd: process.cwd(),
+      task: task.join(" "),
+      maxFiles: optionString(options, "maxFiles"),
+      stdout: optionBoolean(options, "stdout"),
+      ...common,
+    });
+  });
+});
+
+const feedbackCommand = addHelp(
+  addCommonOptions(
+    program
+      .command("feedback")
+      .description("Record local feedback or export anonymized feedback")
+      .argument("<kind>", "helpful, not-helpful, wrong-files, missing-files, or export")
+      .option("--task <task>", "Task whose latest context snapshot should receive feedback")
+      .option("--category <category>", "Optional task category for anonymized export")
+      .option("--include-paths", "Include plain file paths in an export instead of hashes")
+      .option("--stdout", "Print an export instead of writing a file"),
+  ),
+  [
+    "archpilot feedback helpful",
+    'archpilot feedback wrong-files --task "Add OAuth login"',
+    "archpilot feedback export",
+    "archpilot feedback export --include-paths --stdout",
+  ],
+  commonExitCodes,
+).action(async (kind: string, _options, command: Command) => {
+  await execute(command, (options, common) => {
+    const allowed = ["helpful", "not-helpful", "wrong-files", "missing-files", "export"];
+    if (!allowed.includes(kind)) {
+      throw new CliError(`Unknown feedback kind: ${kind}`, {
+        exitCode: 2,
+        hint: `Use one of: ${allowed.join(", ")}.`,
+      });
+    }
+    runFeedback({
+      cwd: process.cwd(),
+      kind: kind as FeedbackKind | "export",
+      task: optionString(options, "task"),
+      category: optionString(options, "category"),
+      includePaths: optionBoolean(options, "includePaths"),
+      stdout: optionBoolean(options, "stdout"),
       ...common,
     });
   });
@@ -270,6 +372,9 @@ const doctorCommand = addHelp(
 void initCommand;
 void analyzeCommand;
 void contextCommand;
+void readinessCommand;
+void contextDiffCommand;
+void feedbackCommand;
 void planCommand;
 void verifyCommand;
 void doctorCommand;

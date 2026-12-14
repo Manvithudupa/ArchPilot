@@ -1,0 +1,20 @@
+{
+  "expectedAction": "refactor",
+  "expectedDomain": "payments",
+  "expectedReadFirst": [
+    "src/services/payment-service.ts",
+    "src/routes/payments.ts",
+    "src/models/payment.ts"
+  ],
+  "acceptableAdditional": [],
+  "forbiddenStrong": [
+    "src/services/auth-service.ts",
+    "src/services/invitation-service.ts",
+    "src/services/reporting-service.ts",
+    "src/lib/csv-export.ts"
+  ],
+  "expectedTests": ["tests/payment-service.test.ts"],
+  "expectedRisks": ["Payments and billing"],
+  "confidenceRange": ["medium", "high"],
+  "maxFiles": 12
+}

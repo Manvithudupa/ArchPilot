@@ -1,164 +1,260 @@
-import type {
-  AgentRuleFile,
-  EvidenceRule,
-  ProjectSummary,
-  RankedFile,
-  RiskArea,
-} from "../types.js";
+import type { ContextFileResult, TaskContextAnalysis } from "../context/analysis.js";
+import { actionLabel } from "../task/interpret.js";
+import type { Confidence, RankedFile } from "../types.js";
 import { inlineCode } from "./markdown.js";
+import { whyUnrelated } from "../ranking/select.js";
 
 export interface ContextReportInput {
-  task: string;
-  summary: ProjectSummary;
-  selected: RankedFile[];
-  possibleFiles: RankedFile[];
-  noStrongMatches: boolean;
-  minRelevanceScore: number;
-  relatedTests: { path: string; reason: string }[];
-  rules: EvidenceRule[];
-  agentRules: AgentRuleFile[];
-  reusePatterns: string[];
-  riskAreas: RiskArea[];
-  protectedFiles: string[];
-  verification: string[];
-  sequence: string[];
+  analysis: TaskContextAnalysis;
   note?: string;
+  showExcluded?: boolean;
+  explain?: boolean;
 }
 
 function fenced(content: string): string[] {
   return ["````text", content.trim(), "````"];
 }
 
-function fileBlock(ranked: RankedFile, possible = false): string[] {
-  const lines = [`### ${inlineCode(ranked.file.relPath)}`, ""];
-  lines.push(`- Confidence: **${ranked.confidence}**`);
-  lines.push(`- Score: ${Math.round(ranked.score * 100) / 100}`);
-  lines.push(`- Relationship: ${ranked.relation}`);
-  lines.push(`- Role: ${ranked.file.role}`);
-  for (const reason of ranked.reasons.slice(0, 6)) {
+function fileBlock(
+  entry: ContextFileResult | RankedFile,
+  possible: boolean,
+  explain: boolean,
+): string[] {
+  const file = "file" in entry ? entry.file : null;
+  const relPath = file ? file.relPath : "path" in entry ? entry.path : "unknown";
+  const role = file ? file.role : "role" in entry ? entry.role : "unknown";
+  const isTest = file ? file.isTest : false;
+  const score = "score" in entry ? entry.score : 0;
+  const reasons = "reasons" in entry ? entry.reasons : [];
+  const evidence = "evidence" in entry ? entry.evidence : [];
+  const confidence = "confidence" in entry ? entry.confidence : "low";
+  const relation = "relation" in entry ? entry.relation : "direct";
+  const domain = "domain" in entry ? entry.domain : null;
+  const relatedTests =
+    "relatedTests" in entry && Array.isArray(entry.relatedTests)
+      ? entry.relatedTests
+      : (file?.testAssociation ?? []);
+  const resolvedImports = "resolvedImports" in entry ? entry.resolvedImports : [];
+  const importedBy = "importedBy" in entry ? entry.importedBy : [];
+  const matchedTerms = "matchedTerms" in entry ? entry.matchedTerms : [];
+
+  const lines = [`### ${inlineCode(relPath)}`, ""];
+  lines.push(`- Confidence: **${confidence}**`);
+  lines.push(`- Score: ${Math.round(score * 100) / 100}`);
+  lines.push(`- Relationship: ${relation}`);
+  lines.push(`- Role: ${role}`);
+  if (domain) lines.push(`- Domain: ${inlineCode(domain)}`);
+  for (const reason of reasons.slice(0, explain ? 8 : 3)) {
     lines.push(`- Why included: ${reason}`);
   }
-  if (ranked.evidence.length > 0) {
-    lines.push(`- Evidence: ${ranked.evidence.slice(0, 8).map(inlineCode).join(", ")}`);
+  if (matchedTerms.length > 0) {
+    lines.push(`- Matched terms: ${matchedTerms.map(inlineCode).join(", ")}`);
   }
-  lines.push(`- Why it may be relevant: ${ranked.reasons.slice(0, 3).join("; ")}`);
-  if (possible) {
+  if (evidence.length > 0) {
     lines.push(
-      "- This file is a low-confidence suggestion for manual review, not a confirmed match.",
+      `- Evidence: ${evidence
+        .slice(0, explain ? 12 : 6)
+        .map(inlineCode)
+        .join(", ")}`,
     );
   }
-  if (ranked.file.isTest) lines.push("- This is a test file.");
+  lines.push(`- Why it may be relevant: ${reasons.slice(0, 3).join("; ") || "no strong reason"}`);
+  if (relatedTests.length > 0) {
+    lines.push(`- Related tests: ${relatedTests.map(inlineCode).join(", ")}`);
+  }
+  if (resolvedImports.length > 0) {
+    lines.push(`- Imports: ${resolvedImports.slice(0, 8).map(inlineCode).join(", ")}`);
+  }
+  if (importedBy.length > 0) {
+    lines.push(`- Imported by: ${importedBy.slice(0, 8).map(inlineCode).join(", ")}`);
+  }
+  if (possible) {
+    lines.push(
+      "- Review only: this file lacks enough task-specific evidence to be a read-first file.",
+    );
+  }
+  if (isTest) lines.push("- This is a test file.");
   lines.push("");
   return lines;
 }
 
+function overallConfidence(analysis: TaskContextAnalysis): Confidence {
+  const values = analysis.selection.readFirst.map((entry) => entry.confidence);
+  if (values.includes("high")) return "high";
+  if (values.includes("medium")) return "medium";
+  return "low";
+}
+
+function compactList(values: string[], limit = 6): string {
+  if (values.length === 0) return "none detected";
+  return values.slice(0, limit).join(", ");
+}
+
 export function buildContextMarkdown(input: ContextReportInput): string {
-  const { summary, task } = input;
+  const { analysis } = input;
+  const { summary, interpretation, likelyDomain, selection } = analysis;
+  const confidence = overallConfidence(analysis);
   const lines: string[] = [
     "# Task Context",
+    "",
+    "> Before your AI agent changes code, ArchPilot tells it which files to read, which project rules to follow, what tests matter, and what could go wrong.",
     "",
     `> Generated by ArchPilot ${summary.archpilotVersion} on ${summary.generatedAt.slice(0, 10)}. Local-first: no repository data was sent to an AI provider.`,
     "",
     "## Task",
     "",
-    task,
+    analysis.task,
     "",
   ];
 
-  if (input.note) {
-    lines.push(`> ${input.note}`, "");
+  if (input.note) lines.push(`> ${input.note}`, "");
+
+  lines.push(
+    "## Task interpretation",
+    "",
+    `- Action: **${actionLabel(interpretation.action)}**`,
+    `- Likely domain: **${likelyDomain?.label ?? interpretation.domainLabels[0] ?? "not established"}**`,
+    `- Concepts: ${compactList(interpretation.concepts, 8)}`,
+    `- Technical terms: ${compactList(interpretation.technicalTerms, 8)}`,
+    `- Likely artifacts: ${interpretation.artifacts.length > 0 ? interpretation.artifacts.join(", ") : "not established"}`,
+    `- Constraints: ${
+      interpretation.constraints.length > 0
+        ? interpretation.constraints.map((constraint) => constraint.text).join(" ")
+        : "none detected"
+    }`,
+    `- Interpretation confidence: **${interpretation.confidence}**`,
+    "",
+  );
+
+  if (interpretation.ambiguity.length > 0) {
+    lines.push(
+      "> ArchPilot interpreted this task as:",
+      `> ${actionLabel(interpretation.action)} ${interpretation.domainLabels[0]?.toLowerCase() ?? "a repository change"} (${interpretation.concepts.slice(0, 5).join(", ") || "no specific concepts"}).`,
+      ">",
+      "> Possible ambiguity:",
+      ...interpretation.ambiguity.map((entry) => `> - ${entry}`),
+      ">",
+      "> Add more detail if the intended area is different.",
+      "",
+    );
   }
 
   lines.push(
-    "## Repository summary",
+    "## Context budget",
     "",
+    `- Budget: ${selection.budget} files`,
+    `- Read first: ${selection.readFirst.length}`,
+    `- Review if relevant: ${selection.possibleFiles.length}`,
+    `- Excluded as low confidence: ${selection.excludedLowConfidence}`,
+    `- Context confidence: **${confidence}**`,
+    "",
+    "## Likely domain",
+    "",
+  );
+  if (likelyDomain) {
+    lines.push(
+      `**${likelyDomain.label}** (confidence: **${likelyDomain.confidence}**)`,
+      "",
+      "Evidence:",
+      ...likelyDomain.evidence.map((entry) => `- ${inlineCode(entry.path)}: ${entry.reason}`),
+      "",
+    );
+  } else {
+    lines.push(
+      "No evidence-backed domain cluster matches this task. ArchPilot did not invent one.",
+      "",
+    );
+  }
+
+  lines.push("## Repository snapshot", "");
+  lines.push(
     `- Repository: ${inlineCode(summary.repositoryName)}`,
     `- Languages: ${summary.languages.map((entry) => `${entry.language} (${entry.count})`).join(", ") || "none detected"}`,
     `- Frameworks and tools: ${summary.frameworks.join(", ") || "none detected"}`,
     `- Test tools: ${summary.testFrameworks.join(", ") || "none detected"}`,
-    `- Package manager: ${summary.packageManager ?? "not detected"}`,
-    `- Indexed source files: ${summary.fileCounts.source}`,
-    `- Test files: ${summary.fileCounts.tests}`,
+    `- Source files: ${summary.fileCounts.source}; test files: ${summary.fileCounts.tests}`,
     "",
   );
 
-  if (input.noStrongMatches) {
+  lines.push("## Read first", "");
+  if (selection.readFirst.length === 0) {
     lines.push(
-      "## Relevance result",
-      "",
-      "No strongly relevant files were found.",
-      "",
-      `ArchPilot uses a minimum relevance score of ${input.minRelevanceScore}. It does not present arbitrary source files as relevant.`,
-      "Inspect the repository manually, or describe the task with exact file names, symbols, route names, or package names.",
+      "No file reached the read-first threshold. ArchPilot does not fill this section with arbitrary files.",
       "",
     );
-  }
-
-  lines.push("## Relevant files", "");
-  if (input.selected.length === 0) {
-    lines.push("No files met the relevance threshold. No files were selected.", "");
   } else {
-    for (const ranked of input.selected) {
-      lines.push(...fileBlock(ranked));
+    for (const entry of selection.readFirst) {
+      lines.push(...fileBlock(entry, false, input.explain === true));
     }
   }
 
-  if (input.possibleFiles.length > 0) {
+  lines.push("## Review if relevant", "");
+  if (selection.possibleFiles.length === 0) {
     lines.push(
-      "## Possible files for review (low confidence)",
-      "",
-      "These files scored below the relevance threshold. They are suggestions for manual review only.",
+      "Possible files for review: none. Low-confidence matches are not used as padding.",
       "",
     );
-    for (const ranked of input.possibleFiles) {
-      lines.push(...fileBlock(ranked, true));
+  } else {
+    lines.push(
+      "Possible files for review: these candidates have some task-specific evidence, but not enough for the read-first list.",
+      "",
+    );
+    for (const entry of selection.possibleFiles) {
+      lines.push(...fileBlock(entry, true, input.explain === true));
     }
-  } else if (input.noStrongMatches) {
-    lines.push(
-      "## Possible files for review",
-      "",
-      "No files had any matching signal. ArchPilot did not fill this section with arbitrary files. Inspect the repository manually.",
-      "",
-    );
   }
 
-  lines.push(
-    "## Ranking method",
-    "",
-    `- Minimum relevance score: ${input.minRelevanceScore}`,
-    "- Signals: exact path and file-name matches, tokens, symbols, exports, imports, related tests, directory roles, documentation references, dependencies, and recent Git changes.",
-    "- Ties are broken by repository-relative path, so output is stable.",
-    "- A source file does not receive relevance only because it is a source file.",
-    "",
-  );
+  lines.push("## Probably unrelated", "");
+  if (selection.unrelated.length === 0) {
+    lines.push("- Every other indexed source file had at least one task-specific signal.", "");
+  } else {
+    lines.push(
+      `- ${selection.unrelated.length} indexed files had no task-specific evidence and were not selected.`,
+    );
+    lines.push(
+      '- Example: a file was not selected because "service" or another role word is generic without matching domain evidence.',
+      "",
+    );
+    if (input.showExcluded) {
+      lines.push("Excluded examples:");
+      for (const entry of selection.unrelated.slice(0, 12)) {
+        lines.push(
+          `- ${inlineCode(entry.file.relPath)}: ${whyUnrelated(entry, selection.minScore)}`,
+        );
+      }
+      lines.push("");
+    } else {
+      lines.push("- Use `--show-excluded` to list examples and the reason for each.", "");
+    }
+  }
 
   lines.push("## Relevant exported symbols", "");
   let symbolCount = 0;
-  for (const ranked of input.selected) {
-    const symbols = [...new Set([...ranked.file.exports, ...ranked.file.symbols])].slice(0, 8);
+  for (const entry of selection.readFirst) {
+    const symbols = [...new Set([...entry.file.exports, ...entry.file.symbols])].slice(0, 8);
     if (symbols.length === 0) continue;
     symbolCount += symbols.length;
-    lines.push(`- ${inlineCode(ranked.file.relPath)}: ${symbols.map(inlineCode).join(", ")}`);
+    lines.push(`- ${inlineCode(entry.file.relPath)}: ${symbols.map(inlineCode).join(", ")}`);
   }
   if (symbolCount === 0) {
-    lines.push("- No exported symbols were extracted from the selected files.");
+    lines.push("- No exported symbols were extracted from the read-first files.");
   }
   lines.push("");
 
   lines.push("## Existing patterns to reuse", "");
   lines.push(
-    ...(input.reusePatterns.length > 0
-      ? input.reusePatterns.map((pattern) => `- ${pattern}`)
+    ...(analysis.reusePatterns.length > 0
+      ? analysis.reusePatterns.map((pattern) => `- ${pattern}`)
       : [
-          "- No shared helper exports were detected. Check existing utilities before you add new ones.",
+          "- No shared helper exports were detected. Check existing utilities before adding new ones.",
         ]),
     "",
   );
 
   lines.push("## Repository rules", "");
-  if (input.rules.length > 0) {
+  if (summary.conventions.rules.length > 0) {
     lines.push(
-      ...input.rules.slice(0, 15).map((rule) => {
+      ...summary.conventions.rules.slice(0, input.explain ? 20 : 12).map((rule) => {
         const evidence =
           rule.evidence.length > 0
             ? ` (evidence: ${rule.evidence.map(inlineCode).join(", ")})`
@@ -167,22 +263,22 @@ export function buildContextMarkdown(input: ContextReportInput): string {
       }),
     );
   } else {
-    lines.push("- No detected repository rules apply. Follow the existing code patterns.");
+    lines.push("- No repository rules with evidence were detected. Follow existing code patterns.");
   }
-  for (const agentFile of input.agentRules) {
+  for (const agentFile of analysis.agentRules) {
     if (agentFile.rules.length === 0) continue;
     lines.push("", `Rules from ${inlineCode(agentFile.file)}:`);
     lines.push(...agentFile.rules.slice(0, 10).map((rule) => `- ${rule}`));
   }
   lines.push("");
 
-  lines.push("## Related tests and test conventions", "");
-  if (input.relatedTests.length > 0) {
-    for (const test of input.relatedTests) {
+  lines.push("## Related tests", "");
+  if (analysis.relatedTests.length > 0) {
+    for (const test of analysis.relatedTests) {
       lines.push(`- ${inlineCode(test.path)}: ${test.reason}`);
     }
   } else {
-    lines.push("- No directly related tests were found.");
+    lines.push("- No directly related tests were found. Add a test that proves the change.");
   }
   lines.push(
     `- Test tools: ${summary.testFrameworks.join(", ") || "not detected"}`,
@@ -190,9 +286,9 @@ export function buildContextMarkdown(input: ContextReportInput): string {
     "",
   );
 
-  lines.push("## Sensitive or high-risk areas", "");
-  if (input.riskAreas.length > 0) {
-    for (const area of input.riskAreas) {
+  lines.push("## Risks and constraints", "");
+  if (analysis.riskAreas.length > 0) {
+    for (const area of analysis.riskAreas) {
       lines.push(`- **${area.label}**: ${area.paths.slice(0, 4).map(inlineCode).join(", ")}`);
     }
   } else {
@@ -200,43 +296,79 @@ export function buildContextMarkdown(input: ContextReportInput): string {
       "- No high-risk areas were detected by path heuristics. Review access control, data, and configuration changes manually.",
     );
   }
+  for (const constraint of interpretation.constraints) {
+    lines.push(`- Constraint: ${constraint.text}`);
+  }
   lines.push("");
 
   lines.push("## Files that should not be changed without review", "");
   lines.push(
-    ...input.protectedFiles.map(
+    ...analysis.protectedFiles.map(
       (file) => `- ${inlineCode(file)} (configuration, schema, generated, or instruction file)`,
     ),
     "",
   );
 
+  lines.push("## Unanswered questions", "");
+  if (analysis.interpretation.ambiguity.length > 0) {
+    lines.push(...analysis.interpretation.ambiguity.map((entry) => `- ${entry}`));
+  }
+  if (analysis.relatedTests.length === 0) {
+    lines.push("- Which test should prove the new behavior?");
+  }
+  if (selection.possibleFiles.length > 0) {
+    lines.push("- Are any review-only files part of the intended change?");
+  }
+  if (
+    analysis.interpretation.ambiguity.length === 0 &&
+    analysis.relatedTests.length > 0 &&
+    selection.possibleFiles.length === 0
+  ) {
+    lines.push("- No blocking questions were found. Confirm the task boundary with the requester.");
+  }
+  lines.push("");
+
   lines.push("## Suggested implementation sequence", "");
-  input.sequence.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+  analysis.sequence.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
   lines.push("");
 
   lines.push("## Suggested verification commands", "");
-  lines.push(...input.verification.map((command) => `- ${inlineCode(command)}`), "");
+  lines.push(...analysis.verification.map((command) => `- ${inlineCode(command)}`), "");
 
   const readList =
-    input.selected.length > 0
-      ? input.selected
+    selection.readFirst.length > 0
+      ? selection.readFirst
           .map(
-            (ranked) =>
-              `- ${inlineCode(ranked.file.relPath)} (${ranked.file.role}, confidence: ${ranked.confidence}, score: ${Math.round(ranked.score * 100) / 100})`,
+            (entry) =>
+              `- ${entry.file.relPath} (${entry.file.role}, confidence: ${entry.confidence}, score: ${Math.round(entry.score * 100) / 100})`,
           )
           .join("\n")
-      : "- No strongly relevant files were found. Inspect the repository structure first.";
+      : "- No read-first files. Inspect the possible review files and ask for more detail.";
+  const reviewList =
+    selection.possibleFiles.length > 0
+      ? selection.possibleFiles
+          .map((entry) => `- ${entry.file.relPath} (low confidence, review only)`)
+          .join("\n")
+      : "- None.";
   const ruleList =
-    input.rules.length > 0
-      ? input.rules
+    summary.conventions.rules.length > 0
+      ? summary.conventions.rules
           .slice(0, 12)
           .map((rule) => `- ${rule.text}`)
           .join("\n")
-      : "- Follow the existing code patterns.";
+      : "- Follow existing code patterns.";
   const protectedList =
-    input.protectedFiles.length > 0
-      ? input.protectedFiles.map((file) => `- ${file}`).join("\n")
+    analysis.protectedFiles.length > 0
+      ? analysis.protectedFiles.map((file) => `- ${file}`).join("\n")
       : "- No protected files were identified.";
+  const testList =
+    analysis.relatedTests.length > 0
+      ? analysis.relatedTests.map((test) => `- ${test.path}`).join("\n")
+      : "- No related test was found. Add one before you finish.";
+  const constraintList =
+    interpretation.constraints.length > 0
+      ? interpretation.constraints.map((constraint) => `- ${constraint.text}`).join("\n")
+      : "- No explicit constraints were detected. Preserve existing behavior.";
 
   lines.push(
     "## Copy-paste prompt for an AI coding agent",
@@ -245,10 +377,16 @@ export function buildContextMarkdown(input: ContextReportInput): string {
       [
         `You are an AI coding agent working in the ${summary.repositoryName} repository.`,
         "",
-        `Task: ${task}`,
+        `Task: ${analysis.task}`,
         "",
-        "Read these files before you change code:",
+        `ArchPilot interpreted this task as: ${actionLabel(interpretation.action)} in ${likelyDomain?.label ?? "an unknown domain"}.`,
+        `Task confidence: ${interpretation.confidence}.`,
+        "",
+        "Read these files first:",
         readList,
+        "",
+        "Review these files only if they are relevant:",
+        reviewList,
         "",
         "Repository rules:",
         ruleList,
@@ -256,22 +394,36 @@ export function buildContextMarkdown(input: ContextReportInput): string {
         "Do not change these files without explicit review:",
         protectedList,
         "",
-        "Implementation guidance:",
-        ...input.sequence.map((step, index) => `${index + 1}. ${step}`),
+        "Tests to update or add:",
+        testList,
         "",
-        `Tests: use ${summary.testFrameworks.join(", ") || "the existing test setup"} and add or update tests for the change.`,
+        "Constraints and assumptions to avoid:",
+        constraintList,
+        ...interpretation.ambiguity.map((entry) => `- Ambiguity: ${entry}`),
         "",
         "Verification commands:",
-        ...input.verification.map((command) => `- ${command}`),
+        ...analysis.verification.map((command) => `- ${command}`),
         "",
-        "Keep the change focused. Reuse existing helpers. Do not duplicate utilities. Do not edit generated ArchPilot reports.",
-        "Explain the impact of the change and list the checks you ran.",
+        "Rules for the change:",
+        "1. Reuse existing helpers and follow the read-first patterns.",
+        "2. Do not duplicate a utility that already exists.",
+        "3. Keep the change inside the detected domain and existing modules.",
+        "4. Do not edit generated ArchPilot reports or configuration without review.",
+        "5. Run the listed tests and checks, then explain the impact.",
+        "",
+        "Stop and ask for clarification when:",
+        "- The task requires changing a protected file or a public contract.",
+        "- The read-first files contradict the task description.",
+        "- The task matches more than one domain and the boundary is unclear.",
+        "- A test exposes behavior that the task did not mention.",
+        "",
+        "Do not claim the task is complete if the verification commands did not run.",
       ].join("\n"),
     ),
     "",
     "---",
     "",
-    `Generated by ArchPilot ${summary.archpilotVersion} in local-only mode. Rebuild with ${inlineCode("archpilot analyze")}.`,
+    `Generated by ArchPilot ${summary.archpilotVersion} in local-only mode. Rebuild the analysis with ${inlineCode("archpilot analyze")}.`,
     "",
   );
 

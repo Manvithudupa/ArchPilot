@@ -1,92 +1,75 @@
 # ArchPilot
 
-Give your AI coding agent a map before it changes your code.
+**Your AI coding agent can write code. ArchPilot tells it where to look first and which rules to follow.**
 
-ArchPilot is a local-first command-line tool. It reads a repository, builds a
-small SQLite index, and writes task-specific context for AI coding agents. It
-does not modify source code and it does not require an account or an API key.
+ArchPilot is a local-first CLI that reads a repository and produces a small,
+evidence-labeled context package for one development task. It does not edit
+source code, call a cloud model, or require an account.
 
-The main question ArchPilot answers:
-
-> Which files should my AI coding agent read first for this task, and why?
-
-## What ArchPilot does
-
-- Detects languages, frameworks, package managers, test tools, and manifests.
-- Builds a rebuildable local index in `.archpilot/`.
-- Generates `architecture.md` and `conventions.md` with evidence and confidence.
-- Ranks repository files for a task with deterministic lexical and structural
-  signals.
-- Labels every selected file with a score, reasons, evidence, confidence
-  (`high`, `medium`, `low`), and a direct or indirect relationship.
-- Writes Markdown context and change-impact plans that an agent can read.
-- Provides heuristic checks through `verify` and environment diagnostics through
-  `doctor`.
-- Keeps user-owned `AGENTS.md` files safe.
-
-## What ArchPilot does not do
-
-- It does not edit source files, commit, open pull requests, or approve changes.
-- It does not prove correctness, security, or production readiness.
-- It does not provide semantic code understanding. Ranking is lexical and
-  structural, not embedding-based.
-- It does not run tests or trace runtime behavior.
-- It does not send repository data to an AI provider. No command in version
-  0.1.0 makes a provider request. Provider adapters exist for future work only.
-- It does not guarantee that secrets are found. Redaction is heuristic.
-- It does not merge an existing `AGENTS.md`.
-
-## Requirements
-
-- Node.js 20 or newer.
-- npm, pnpm, Yarn, or Bun for a source checkout.
-- Git is optional. When present, ArchPilot uses it for root detection, recent
-  changes, and change checks.
-- SQLite is required for the local index. See
-  [SQLite behavior](#sqlite-behavior).
-
-CI runs Node.js 20 on Ubuntu and Node.js 22 on Ubuntu and Windows. Node.js 20
-has no built-in SQLite fallback and needs the native `better-sqlite3` binding.
-Windows with Node.js 20 is not covered: `better-sqlite3` has no prebuilt binary
-for that combination, so it needs a full C++ build toolchain.
-
-Node.js 20 is end-of-life. Use Node.js 22.12 or newer unless you must support
-older systems. Node.js 22.5 and newer can use the built-in `node:sqlite` module
-instead of the native binding.
-
-## Install
+The core workflow is three commands:
 
 ```bash
-npm install --global archpilot
+archpilot init
+archpilot analyze
+archpilot context "Add OAuth login"
 ```
 
-Verify the installation:
+The result answers:
 
-```bash
-archpilot --version
-archpilot doctor
-```
+- Which files should the agent read first?
+- Which files are only worth reviewing?
+- Which files are probably unrelated?
+- Which project rules and tests matter?
+- What could go wrong?
+- Which commands should verify the change?
 
-From a source checkout:
+## Why use this with Cursor, Claude Code, or another agent?
 
-```bash
-npm ci
-npm run build
-npm link
-archpilot --version
-```
+Those tools are good at reading files once they know which files matter. In a
+real repository, the hard part is often before that: finding the existing
+service, the route that calls it, the model, the test, and the project rule that
+the change must follow.
 
-## Five-minute quick start
+ArchPilot is a pre-task map. It does not replace an agent and it does not write
+the change. It gives the agent a smaller, labeled starting point so it spends
+less time exploring unrelated files and less time inventing a second helper for
+something the repository already has.
+
+This is a product hypothesis backed by a reproducible fixture evaluation, not a
+proven productivity claim. Real-user validation is still required. See
+[What still needs real users](#what-still-needs-real-users).
+
+## What it produces
+
+For `archpilot context "TASK"`:
+
+- a visible task interpretation: action, domain, concepts, likely artifacts,
+  constraints, and ambiguity;
+- an evidence-backed likely domain cluster;
+- **Read first** files with score, confidence, direct or indirect relationship,
+  reasons, evidence, role, related tests, and import links;
+- **Review if relevant** files, always labeled low confidence;
+- **Probably unrelated** files as a count, with examples behind
+  `--show-excluded`;
+- relevant project rules, symbols, tests, risks, constraints, and verification
+  commands;
+- a context budget and a copy-paste prompt for an AI coding agent.
+
+It also writes a JSON snapshot so `context-diff` can compare the next analysis
+with the previous one.
+
+## Quick start
 
 ```bash
 cd my-project
 archpilot init
 archpilot analyze
 archpilot context "Add OAuth login"
-archpilot plan "Add team invitations"
-archpilot verify
-archpilot doctor
 ```
+
+The first useful result normally takes seconds. The included demo analysis took
+0.5 seconds in a local run; the benchmark table below gives measured times for
+larger fixtures.
 
 ### 1. Initialize
 
@@ -94,20 +77,9 @@ archpilot doctor
 archpilot init
 ```
 
-Expected output:
-
-```text
-ArchPilot initialized in this repository.
-Created .archpilot/config.json
-Created .archpilot/index/
-Created .archpilot/generated/
-Created .archpilot/reports/
-Created .archpilot/.gitignore
-Run `archpilot analyze` to scan the project.
-```
-
-`init` creates the `.archpilot` directory. It does not delete user files. It
-does not replace an existing `.archpilot/config.json` unless you pass `--force`.
+This creates `.archpilot/` with a configuration file, an index directory, and
+generated/report directories. It does not delete user files. It does not replace
+an existing configuration unless you pass `--force`.
 
 ### 2. Analyze
 
@@ -115,32 +87,18 @@ does not replace an existing `.archpilot/config.json` unless you pass `--force`.
 archpilot analyze
 ```
 
-Expected output (counts depend on the repository):
+The scanner detects languages, frameworks, package managers, test tools,
+routes, services, models, and project rules. It builds a rebuildable local
+SQLite index and writes:
 
 ```text
-ArchPilot is analyzing your repository...
-
-Detected: TypeScript, Express, Vitest
-Scanned: 12 source files
-Found: 4 test files
-Found: 3 likely API routes
-Found: 10 package scripts and dependencies
-Ignored: .archpilot
-
-Generated:
-  .archpilot/reports/architecture.md
-  .archpilot/reports/conventions.md
-  .archpilot/generated/AGENTS.md
-
-Analysis completed in 0.4s.
+.archpilot/reports/architecture.md
+.archpilot/reports/conventions.md
+.archpilot/generated/AGENTS.md
 ```
 
-`analyze` builds the local index and writes Markdown reports. It also writes a
-generated `AGENTS.md` copy under `.archpilot/generated/` by default. Use
-`--write-agents` to create or update the root `AGENTS.md` when that is safe.
-
-Use `--full` to ignore modification-time shortcuts and rescan every eligible
-file.
+Use `--full` to rescan every eligible file. Use `--write-agents` to create or
+update a root `AGENTS.md` only when that is safe.
 
 ### 3. Get task context
 
@@ -148,82 +106,288 @@ file.
 archpilot context "Add OAuth login"
 ```
 
-Expected output:
+Example from the included demo:
 
 ```text
 Task context generated.
 
-Task: Add OAuth login
-Relevant files: 2 (high 2, medium 0)
+Task understood as: add authentication and permissions
+Likely domain: Authentication and permissions (high)
+Read first: 2 files
+Review: 0 files
+Confidence: high
 Related tests: 1
 Risk areas: Authentication and permissions
-Minimum relevance score: 3
-Provider: none (local only)
+Budget: 12 files; excluded low confidence: 0
 
-Written to: .archpilot/generated/add-oauth-login.md
+Written to: .archpilot/generated/context-add-oauth-login.md
 ```
 
-The Markdown file contains:
+The Markdown starts with the task interpretation and the likely domain, then
+separates files into **Read first**, **Review if relevant**, and **Probably
+unrelated**. Each strong file includes evidence such as:
 
-- The task and repository summary.
-- Ranked files with role, score, confidence, direct or indirect relationship,
-  reasons, evidence, and why each file may be relevant.
-- Possible files for review only when nothing passes the threshold.
-- Exported symbols, reusable patterns, repository rules, related tests, risk
-  areas, and protected files.
-- An implementation sequence, verification commands, and a copy-paste prompt
-  for an agent.
+```markdown
+### `src/services/auth-service.ts`
 
-If no file has meaningful relevance, the command says so:
+- Confidence: **high**
+- Score: 37.6
+- Relationship: direct
+- Role: service
+- Domain: `authentication`
+- Why included: exports a symbol that matches "oauth"
+- Why included: defines a symbol that matches "oauth"
+- Why included: file text mentions "oauth"
+- Evidence: `export:startOAuthLogin`, `symbol:startOAuthLogin`,
+  `text:oauth`, `path:src/services/auth-service.ts`
+- Related tests: `tests/auth-service.test.ts`
+- Imported by: `src/routes/auth.ts`, `tests/auth-service.test.ts`
+```
+
+The copy-paste prompt tells the agent which files to read first, which patterns
+to reuse, which files not to change without review, which tests to update, which
+commands to run, and when to stop and ask for clarification.
+
+### 4. Check readiness
+
+```bash
+archpilot readiness "Add OAuth login"
+```
+
+Example:
 
 ```text
-No strongly relevant files were found.
-Relevant files: 0
-Possible files for review: 2 (low confidence)
+Agent readiness: 81/100
+Confidence: high
+
+Strong coverage:
+  - src/services/auth-service.ts: exports a symbol that matches "oauth"
+  - src/routes/auth.ts: file text mentions "oauth"
+  - Authentication and permissions domain: src/lib/permissions.ts, ...
+  - Related tests: tests/auth-service.test.ts
+
+Missing information:
+  - OAuth provider configuration was not detected in the read-first files.
+
+Recommendation: Inspect `src/services/auth-service.ts` before implementation,
+then confirm the related tests and constraints.
 ```
 
-Low-confidence candidates are never presented as strong matches. They appear
-under `Possible files for review` in the Markdown. Use
-`--include-low-confidence` to include them in the selected list, where they stay
-labeled `low`.
+Readiness is a heuristic. It measures available evidence, not correctness or
+production safety. A low score is useful because it lists what is missing.
 
-ArchPilot does not copy whole source files into context. It stores a short,
-redacted excerpt for local ranking only.
-
-### 4. Make a plan
+### 5. Compare context over time
 
 ```bash
-archpilot plan "Refactor the payment service"
+archpilot context-diff "Add OAuth login"
 ```
 
-The plan reports estimated affected files, files that import them, related
-tests, configuration and schema files, architectural boundaries, duplicate
-utilities, risk areas, and verification steps. It labels all impact findings as
-estimates. It never edits source files.
+This compares the last saved context snapshot with a fresh analysis. It shows
+newly selected files, removed files, confidence changes, domain changes, risk
+changes, verification-command changes, and review-only changes. It does not
+overwrite the snapshot.
 
-### 5. Verify basic rules
+### 6. Record local feedback
 
 ```bash
-archpilot verify
+archpilot feedback helpful
+archpilot feedback not-helpful
+archpilot feedback wrong-files
+archpilot feedback missing-files
+archpilot feedback export
 ```
 
-`verify` reports `error`, `warning`, and `info` findings. It checks required
-files, test conventions, naming patterns, direct database access in route
-handlers, new dependencies, large change sets, duplicate utilities, and
-verification commands.
+Feedback is stored locally in `.archpilot/feedback.jsonl`. Nothing is sent
+anywhere. The export hashes file paths by default and contains no source code,
+file contents, secrets, or raw task text. Use `--include-paths` only when you
+deliberately want plain paths.
 
-Each heuristic finding includes a confidence label where applicable. The check
-does not prove that code is secure, correct, or ready for production.
+The interactive feedback prompt after `context` appears only in a terminal.
+Disable it with `--no-feedback` or `feedback.enabled: false`.
 
-### 6. Check the installation
+## Demo in under three minutes
+
+The repository includes a realistic fixture at `examples/demo-repo`. Copy it to
+a temporary directory so generated files do not pollute the source tree:
 
 ```bash
-archpilot doctor
+cp -R examples/demo-repo /tmp/archpilot-demo
+cd /tmp/archpilot-demo
+archpilot init
+archpilot analyze
+archpilot context "Add OAuth login"
+archpilot readiness "Add OAuth login"
 ```
 
-`doctor` checks Node.js, configuration, directories, index readability, backend
-selection, permissions, Git, provider configuration (without printing secrets),
-and generated-file access. Every failed check includes a suggested fix.
+The fixture has authentication, invitations, payments, users, permissions,
+reporting, migrations, and tests. Try these tasks:
+
+```bash
+archpilot context "Add team invitations"
+archpilot context "Refactor the payment service"
+archpilot context "Add input validation"
+archpilot context "Add a reporting export"
+archpilot context "Fix a user permission bug"
+archpilot context "Add a database migration"
+archpilot context "Add WebSocket support for live cursors"
+```
+
+The last task has no matching domain. ArchPilot should return no read-first
+files and no high-confidence matches. That is the intended safe behavior.
+
+### Without ArchPilot
+
+An agent starts from the task text and explores. In a repository with several
+services, it can miss the existing service, miss the related test, or duplicate
+a helper that already exists. This is the failure mode the product is designed
+to reduce. It is not a measured claim about every agent or repository.
+
+### With ArchPilot
+
+The agent receives the existing service, route, model, related test, project
+rules, risks, and verification commands first. The demo makes this inspectable
+without a cloud account.
+
+## Evaluation results
+
+The evaluation harness is in `evals/`. It runs eight fixed tasks against the
+included demo fixture and reports precision, recall, unrelated-file rate,
+high-confidence false positives, interpretation accuracy, test association, and
+risk-area accuracy.
+
+Run it:
+
+```bash
+npm run evals
+```
+
+Current fixture results:
+
+| Metric                          | Baseline `v0.1.0` | Current |
+| ------------------------------- | ----------------- | ------- |
+| Precision at 3                  | 0.833             | 1.000   |
+| Precision at 5                  | 0.844             | 1.000   |
+| Recall of expected files        | 0.875             | 1.000   |
+| Unrelated-file rate             | 0.000             | 0.000   |
+| High-confidence false positives | 0.000             | 0.000   |
+| Task interpretation accuracy    | 0.000             | 1.000   |
+| Test-association accuracy       | 1.000             | 1.000   |
+| Risk-area accuracy              | 0.875             | 1.000   |
+| Context budget respected        | 1.000             | 1.000   |
+| Unrelated-task safety           | 1.000             | 1.000   |
+
+These are deterministic results for one checked-in fixture. They are not user
+results, benchmark results from other repositories, or evidence of productivity
+gains. The baseline was captured from tag `v0.1.0` before the ranking engine
+changed. The current candidate is `v0.2.0`. `evals/baseline.json` stores it.
+
+The evaluation deliberately does not reward selecting every file. An empty
+result for an unrelated task counts as correct. A change is treated as an
+improvement only when precision stays stable or improves, high-confidence false
+positives do not increase, unrelated-task safety stays safe, and the context
+budget is respected.
+
+Golden context tests in `tests/integration/golden-context.test.ts` enforce the
+same contracts: expected files in Read first, no forbidden high-confidence
+files, acceptable domain and action, related tests, risks, confidence ranges,
+budget, stable top results, and the required prompt sections.
+
+## Performance
+
+Run:
+
+```bash
+npm run bench
+```
+
+Measured on one Windows x64 machine with Node.js 24.16.0, using generated
+repositories with services, routes, helpers, and tests:
+
+| Size   | Files | Init | First analyze | Incremental | Context | Readiness | Reused | Backend        |
+| ------ | ----- | ---- | ------------- | ----------- | ------- | --------- | ------ | -------------- |
+| Small  | 81    | 99ms | 579ms         | 311ms       | 141ms   | 114ms     | 81     | better-sqlite3 |
+| Medium | 801   | 90ms | 1601ms        | 447ms       | 202ms   | 178ms     | 801    | better-sqlite3 |
+| Large  | 4801  | 91ms | 7285ms        | 677ms       | 341ms   | 308ms     | 4801   | better-sqlite3 |
+
+Peak RSS in that run was 282 MB. These are local wall-clock measurements, not a
+speed guarantee. Run the benchmark on your platform before making a performance
+claim. Results are written to `benchmarks/results/`.
+
+Large repositories are protected by the context budget, ignore rules, file-size
+limits, and incremental indexing. The benchmark is a stress test, not a promise
+that every 5,000-file repository behaves the same way.
+
+## How ranking works
+
+Ranking is deterministic and local. It uses:
+
+- exact path and file-name matches;
+- task tokens, synonyms, and word stems;
+- exported and declared symbols;
+- file text;
+- import and reverse-import relationships;
+- test associations;
+- route-service-model chains;
+- component-service relationships;
+- documentation and configuration references;
+- recent Git changes;
+- package and dependency relationships;
+- file role and directory domain.
+
+Quality rules:
+
+- A file does not get a strong score only because it is a source file.
+- Generic words such as `service`, `feature`, `add`, `change`, `refactor`, and
+  `file` do not create strong matches.
+- A read-first file needs task-specific evidence and path or filename evidence,
+  unless it is a strong indirect relationship.
+- Low-confidence candidates are separated and labeled.
+- Zero-relevance files are never used to fill the budget.
+- Ties are broken by repository-relative path, so repeated runs are stable.
+- Migration files are review-only unless the task action is `migrate`.
+- A domain boost applies only when the file has a path match in that domain.
+
+Confidence is a heuristic label, not a probability:
+
+- `high`: direct, task-specific evidence with a strong score.
+- `medium`: direct evidence with a weaker score.
+- `low`: review-only or weak evidence.
+
+## What happens when ArchPilot is uncertain
+
+It says so instead of padding the result.
+
+- If no file has task-specific evidence, Read first is empty and the command
+  says no strong matches were found.
+- Weak candidates appear under Review if relevant and stay low confidence.
+- Ambiguous tasks show the interpretation and possible ambiguity.
+- `--show-excluded` explains why examples were not selected.
+- `--include-low-confidence` adds review candidates to the selected list, but
+  they remain labeled low confidence.
+- `--max-files` enforces the budget.
+
+Example explanation:
+
+```text
+This file was not selected because "service" is a generic term with no
+matching domain evidence.
+```
+
+## Supported languages and tools
+
+Primary parsing support:
+
+- TypeScript and JavaScript (`ts`, `tsx`, `mts`, `cts`, `js`, `jsx`, `mjs`, `cjs`).
+- Python (`py`).
+- Go (`go`).
+
+Detection support includes npm, pnpm, Yarn, Bun, Next.js, React, Vite, Express,
+NestJS, Fastify, Vue, SvelteKit, Koa, Angular, Expo, Prisma, SQLAlchemy,
+Pydantic, Zod, Vitest, Jest, Pytest, Go test, FastAPI, Django, Flask, Gin, Echo,
+and Fiber.
+
+Other languages do not cause a failure. ArchPilot reports file statistics and
+basic directory information, but does not parse symbols from unsupported files.
 
 ## Command reference
 
@@ -231,52 +395,68 @@ and generated-file access. Every failed check includes a suggested fix.
 
 ```text
 --force     Replace .archpilot/config.json only
---json      Return machine-readable JSON only
+--json      Machine-readable JSON only
 --no-color  Disable color
---verbose   Show diagnostic output
+--verbose   Diagnostic output
 ```
-
-Detects the Git repository root when possible, then falls back to the current
-directory. Creates the ArchPilot directories and a starter
-`.archpilot/.gitignore`.
 
 ### `archpilot analyze`
 
 ```text
 --full          Rescan all eligible files
 --quiet         Print only errors and the final result
---write-agents  Create or update the root AGENTS.md when safe
---json          Return machine-readable JSON only
+--write-agents  Create or update root AGENTS.md when safe
+--json          Machine-readable JSON only
 --no-color      Disable color
---verbose       Show diagnostic output
+--verbose       Diagnostic output
 ```
-
-Scans incrementally. Files whose size and modification time did not change are
-reused from the index. Ignored directories and sensitive files are not read as
-source.
 
 ### `archpilot context <task...>`
 
 ```text
 --max-files <number>       Maximum files to include (1-200)
 --stdout                   Print Markdown instead of writing a file
---include-low-confidence   Include low-confidence files in the selected list
---json                     Return machine-readable JSON only
+--include-low-confidence   Include review candidates in the selected list
+--show-excluded            List examples of files that were not selected and why
+--explain                  Show more ranking evidence and reasons
+--no-feedback              Do not print the local feedback prompt
+--json                     Machine-readable JSON only
 --no-color                 Disable color
---verbose                  Show diagnostic output
+--verbose                  Diagnostic output
 ```
 
-Ranks files deterministically from paths, file names, tokens, symbols, exports,
-imports, related tests, directory roles, documentation text, dependencies, and
-recent Git changes. Ties are broken by repository-relative path.
+### `archpilot readiness <task...>`
 
-Example tasks:
+```text
+--max-files <number>  Maximum files to consider (1-200)
+--stdout              Print the readiness report instead of writing a file
+--json                Machine-readable JSON only
+--no-color            Disable color
+--verbose             Diagnostic output
+```
 
-```bash
-archpilot context "Add OAuth login"
-archpilot context "Add team invitations"
-archpilot context "Refactor the payment service"
-archpilot context "Add input validation"
+### `archpilot context-diff <task...>`
+
+```text
+--max-files <number>  Maximum files to consider (1-200)
+--stdout              Print the diff instead of writing a file
+--json                Machine-readable JSON only
+--no-color            Disable color
+--verbose             Diagnostic output
+```
+
+### `archpilot feedback <kind>`
+
+Kinds: `helpful`, `not-helpful`, `wrong-files`, `missing-files`, `export`.
+
+```text
+--task <task>       Task whose latest context snapshot should receive feedback
+--category <name>   Optional task category for anonymized export
+--include-paths     Include plain paths in an export instead of hashes
+--stdout            Print an export instead of writing a file
+--json              Machine-readable JSON only
+--no-color          Disable color
+--verbose           Diagnostic output
 ```
 
 ### `archpilot plan <task...>`
@@ -285,48 +465,22 @@ archpilot context "Add input validation"
 --max-files <number>       Maximum files to include (1-200)
 --stdout                   Print the plan instead of writing a file
 --include-low-confidence   Include low-confidence files in the estimates
---json                     Return machine-readable JSON only
+--json                     Machine-readable JSON only
 --no-color                 Disable color
---verbose                  Show diagnostic output
+--verbose                  Diagnostic output
 ```
-
-Uses the same relevance threshold and confidence rules as `context`.
 
 ### `archpilot verify`
 
-```text
---json      Return machine-readable JSON only
---no-color  Disable color
---verbose   Show diagnostic output
-```
-
-Exit codes:
-
-```text
-0  no error findings
-1  one or more error findings
-2  invalid configuration or environment
-3  unexpected internal error
-```
-
-Warnings and observations do not cause exit code 1.
+Checks required files, test conventions, naming patterns, direct database access
+in route handlers, new dependencies, large change sets, duplicate utilities, and
+verification commands. Exit code 1 means one or more error findings.
 
 ### `archpilot doctor`
 
-```text
---json      Return machine-readable JSON only
---no-color  Disable color
---verbose   Show diagnostic output
-```
-
-Exit codes:
-
-```text
-0  no error checks failed
-1  one or more error checks failed
-2  invalid configuration or environment
-3  unexpected internal error
-```
+Checks Node.js, configuration, directories, index readability, backend
+selection, permissions, Git, provider configuration (without printing secrets),
+and generated-file access.
 
 ### Global options
 
@@ -338,18 +492,17 @@ Exit codes:
 --verbose      Verbose diagnostics, including stack traces on errors
 ```
 
-JSON mode writes one JSON document to stdout. Human-readable progress messages
-are suppressed. Errors in JSON mode include `ok: false`, a message, a hint when
-available, and the exit code.
+JSON mode writes one JSON document to stdout. Errors include `ok: false`, a
+message, a hint when available, and the exit code.
 
 ## Configuration
 
-`archpilot init` writes:
+`archpilot init` writes a configuration like this:
 
 ```json
 {
   "version": 1,
-  "include": ["src/**", "app/**", "lib/**", "packages/**", "tests/**", "test/**"],
+  "include": ["src/**", "app/**", "lib/**", "packages/**", "tests/**", "test/**", "migrations/**"],
   "ignore": ["node_modules/**", "dist/**", "build/**", "coverage/**", ".next/**", ".archpilot/**"],
   "maxFileSizeKb": 500,
   "provider": {
@@ -357,157 +510,43 @@ available, and the exit code.
   },
   "output": {
     "writeAgentsFile": false,
-    "maxContextFiles": 20
+    "maxContextFiles": 12
   },
   "ranking": {
     "minRelevanceScore": 3
+  },
+  "feedback": {
+    "enabled": true
   }
 }
 ```
 
-| Field                       | Meaning                                                                                                                       |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `version`                   | Schema version. Must be `1`.                                                                                                  |
-| `include`                   | Glob patterns for included files. Root manifests and entry points are always considered.                                      |
-| `ignore`                    | Additional ignore patterns. `.gitignore` and `.archpilotignore` are also respected.                                           |
-| `maxFileSizeKb`             | Files above this size are indexed as metadata only.                                                                           |
-| `provider.name`             | `none`, `openai`, `anthropic`, or `ollama`. No version 0.1.0 command uses it.                                                 |
-| `provider.baseUrl`          | Optional endpoint override for future provider use.                                                                           |
-| `provider.model`            | Optional model name for future provider use.                                                                                  |
-| `provider.maxTokens`        | Optional response limit for future provider use.                                                                              |
-| `output.writeAgentsFile`    | Allow root `AGENTS.md` creation or update when the file is safe to manage. Defaults to `false`.                               |
-| `output.maxContextFiles`    | Default file limit for `context` and `plan`.                                                                                  |
-| `ranking.minRelevanceScore` | Minimum score for a strong match. Must be between 1 and 50. Defaults to `3`. Older configurations without this field use `3`. |
+| Field                       | Meaning                                                                                  |
+| --------------------------- | ---------------------------------------------------------------------------------------- |
+| `version`                   | Schema version. Must be `1`.                                                             |
+| `include`                   | Glob patterns for included files. Root manifests and entry points are always considered. |
+| `ignore`                    | Additional ignore patterns. `.gitignore` and `.archpilotignore` are also respected.      |
+| `maxFileSizeKb`             | Files above this size are indexed as metadata only.                                      |
+| `provider.name`             | `none`, `openai`, `anthropic`, or `ollama`. No current command uses it.                  |
+| `output.writeAgentsFile`    | Allow root `AGENTS.md` creation or update when safe. Defaults to `false`.                |
+| `output.maxContextFiles`    | Default file limit for `context`, `readiness`, and `plan`. Defaults to `12`.             |
+| `ranking.minRelevanceScore` | Minimum score for a strong match. Must be between 1 and 50. Defaults to `3`.             |
+| `feedback.enabled`          | Show the local feedback prompt in an interactive terminal. Defaults to `true`.           |
 
-The configuration is validated. Invalid values produce an actionable error and
-exit code 2.
+Invalid values produce an actionable error and exit code 2.
 
-If the include patterns match no source files, ArchPilot scans all supported
-source files and prints a warning. This keeps unusual repository layouts useful
-without hiding the behavior.
-
-### Ignore behavior
-
-ArchPilot reads the root `.gitignore` and an optional `.archpilotignore`. It
-always ignores dependencies, build output, caches, coverage, `.git`, `.archpilot`,
-the old pre-alpha ArchPilot directory, and common secret directories such as
-`.ssh` and `.aws`.
-
-Nested `.gitignore` files are not applied in version 0.1.0.
-
-### Migration from an old directory
-
-Pre-alpha builds used a misspelled internal directory. ArchPilot detects that old
-directory and prints a clear warning. It never deletes, renames, or merges it.
-Review the old data and rename it yourself if you want to keep it. New output
-always uses `.archpilot`.
-
-## How ranking works
-
-Ranking is deterministic and local. Signals include:
-
-1. Exact path and file-name matches.
-2. Task token matches against paths, symbols, exports, and file text.
-3. Symbol and export matches.
-4. Import relationships, including files that import a strongly matched file.
-5. Related tests from file names, test directories, and stored associations.
-6. Directory roles such as route, service, model, component, and test.
-7. Documentation references.
-8. Package dependencies.
-9. Recent Git changes.
-10. Route-to-service and import-linked relationships that the parser can detect.
-
-Rules that protect result quality:
-
-- A file does not get a score only because it is a source file.
-- Generic words such as `service` or `route` get only a small path weight, so
-  "refactor the payment service" does not match every service.
-- A file must reach `ranking.minRelevanceScore` and have at least one reason.
-- Low-confidence files are excluded from the main list by default.
-- Zero-relevance files are never used to fill the result.
-- Ties are broken by repository-relative path, so snapshots are stable.
-
-Confidence is a heuristic label, not a probability:
-
-- `high`: direct match with a score of 10 or more.
-- `medium`: score of 5 or more, or a strong indirect relation.
-- `low`: below the strong range, or an indirect match with weak evidence.
-
-## Reports and honesty
-
-`architecture.md` separates content into:
-
-- **Detected**: facts from files, manifests, and imports.
-- **Suggested**: architectural interpretation from path heuristics.
-- **Unknown**: what the static scan could not establish.
-- **Needs human review**: high-risk paths and areas that need a person.
-
-Architecture statements include evidence and confidence where practical.
-`conventions.md` does the same for naming, imports, error handling, logging,
-testing, validation, API responses, database access, and tooling.
-
-ArchPilot does not invent frameworks, architecture, security properties,
-database relationships, route behavior, test coverage, or production readiness.
-
-## Supported languages and tools
-
-Primary parsing support:
-
-- TypeScript and JavaScript (`ts`, `tsx`, `mts`, `cts`, `js`, `jsx`, `mjs`, `cjs`).
-- Python (`py`).
-- Go (`go`).
-
-Detection support:
-
-| Area                  | Detection                                                                          |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| Node package managers | npm, pnpm, Yarn, Bun                                                               |
-| JavaScript tools      | Next.js, React, Vite, Express, NestJS, Fastify, Vue, SvelteKit, Koa, Angular, Expo |
-| Data and validation   | Prisma, SQLAlchemy, Pydantic, Zod usage in source files                            |
-| Tests                 | Vitest, Jest, Go test, Pytest                                                      |
-| Python                | FastAPI, Django, Flask, Pytest                                                     |
-| Go                    | Go modules, Gin, Echo, Fiber                                                       |
-
-Manifests and configuration are detected from `package.json`, `tsconfig.json`,
-`pyproject.toml`, `requirements.txt`, `setup.py`, `go.mod`, lockfiles, framework
-config files, and common test config files.
-
-Other languages do not cause a failure. ArchPilot reports file statistics and
-basic directory information, but does not parse symbols from unsupported files.
-
-## SQLite behavior
-
-The index is a rebuildable cache. The repository remains the source of truth.
-
-All production code opens the index through one function, `openIndex`. Both
-backends use the same schema and behavior.
-
-1. **Native `better-sqlite3`** is preferred. The module is loaded lazily, so a
-   broken native binding does not stop the fallback.
-2. **Built-in `node:sqlite`** is used when the native binding cannot load or
-   open the database. This covers npm installs with blocked install scripts and
-   broken native bindings. It requires Node.js 22.5 or newer.
-3. **Clear error** when neither backend works. The message includes the
-   database path, each attempted backend and its error, the detected Node.js
-   version, and the exact suggested fix. Full native stack traces appear only
-   with `--verbose`.
-
-Missing database directories are created. A malformed database produces a
-clear error that names both backends. Delete the file and run
-`archpilot analyze --full` to rebuild it.
-
-Node.js 20 has no `node:sqlite` fallback. It needs a working `better-sqlite3`
-binding. If npm blocks install scripts on Node.js 20, approve the
-`better-sqlite3` install script or use Node.js 22.5 or newer.
+If include patterns match no source files, ArchPilot scans all supported source
+files and prints a warning. This keeps unusual layouts useful without hiding the
+behavior.
 
 ## Privacy and security
 
 ArchPilot is local-first.
 
-- No analytics and no account.
-- No command sends repository data to a provider in version 0.1.0.
-- Generated reports and context stay inside `.archpilot/` except when you enable
-  root `AGENTS.md` writes.
+- No analytics, account, or API key.
+- No command sends repository data to a provider.
+- Generated reports, context, snapshots, and feedback stay inside `.archpilot/`
+  except when you enable root `AGENTS.md` writes.
 - `.env`, `.env.*`, `.npmrc`, `.netrc`, private key files, credential files, and
   similar sensitive files are never read as source.
 - Sensitive directories such as `.ssh`, `.aws`, and `.gnupg` are skipped.
@@ -515,24 +554,28 @@ ArchPilot is local-first.
   credentials are redacted before generated output is written.
 - Entire source files are not copied into context. Only a short redacted excerpt
   is stored for local ranking.
+- Feedback export contains no source code, file contents, secrets, or raw task
+  text. Paths are hashed unless `--include-paths` is set.
 
 Secret detection is heuristic. It is not a guarantee. Review generated files
 before you share them.
 
-### Provider boundary
+### Feedback storage
 
-Provider adapters exist behind a small interface. No version 0.1.0 command calls
-them. If a future command uses a provider, selected excerpts may be sent to that
-provider. API keys are read from environment variables only:
+`archpilot feedback` stores one JSON line per event in
+`.archpilot/feedback.jsonl`:
 
-| Provider             | Environment variable                       |
-| -------------------- | ------------------------------------------ |
-| OpenAI-compatible    | `ARCHPILOT_API_KEY` or `OPENAI_API_KEY`    |
-| Anthropic-compatible | `ARCHPILOT_API_KEY` or `ANTHROPIC_API_KEY` |
-| Ollama               | No API key                                 |
+- timestamp and ArchPilot version;
+- the task text, redacted and truncated to 500 characters;
+- optional category;
+- helpful or not helpful;
+- wrong-files or missing-files reason;
+- likely domain;
+- selected file paths, confidence levels, and direct/indirect relation;
+- context snapshot timestamp and age.
 
-Never put secrets in `.archpilot/config.json`. `doctor` prints provider names,
-models, and endpoints, but never API key values.
+`archpilot feedback export` writes `.archpilot/feedback-export.json` with hashed
+paths by default. It does not include the raw task text. Nothing is uploaded.
 
 ## AGENTS.md behavior
 
@@ -549,61 +592,57 @@ Root-level `AGENTS.md` is user-owned content.
 - A user-edited file without the marker is never overwritten.
 - `--force` on `init` replaces only `.archpilot/config.json`.
 
-## Demo output
+## SQLite behavior
 
-The repository includes a realistic demo at `examples/demo-repo`. Copy it to a
-temporary directory before you analyze it so generated files do not pollute the
-source tree.
+The index is a rebuildable cache. The repository remains the source of truth.
 
-Example task context:
+1. **Native `better-sqlite3`** is preferred. It is loaded lazily, so a broken
+   native binding does not stop the fallback.
+2. **Built-in `node:sqlite`** is used when the native binding cannot load or
+   open the database. It requires Node.js 22.5 or newer.
+3. **Clear error** when neither backend works. The message includes the database
+   path, each attempted backend and its error, the detected Node.js version, and
+   the suggested fix.
 
-```markdown
-# Task Context
+Node.js 20 has no `node:sqlite` fallback. It needs a working `better-sqlite3`
+binding. If npm blocks install scripts on Node.js 20, approve the
+`better-sqlite3` install script or use Node.js 22.5 or newer.
 
-## Task
-
-Add OAuth login
-
-## Relevant files
-
-### `src/services/auth-service.ts`
-
-- Confidence: **high**
-- Score: 43.1
-- Relationship: direct
-- Role: service
-- Why included: exports a symbol that matches "oauth"
-- Why included: path segment matches "auth"
-- Why included: file name matches "auth"
-- Evidence: `export:startOAuthLogin`, `text:oauth`,
-  `path:src/services/auth-service.ts`
-- Why it may be relevant: exports a symbol that matches "oauth"; path segment
-  matches "auth"; file name matches "auth"
-
-## Ranking method
-
-- Minimum relevance score: 3
-- Ties are broken by repository-relative path, so output is stable.
-- A source file does not receive relevance only because it is a source file.
-
-## Related tests and test conventions
-
-- `tests/auth-service.test.ts`: tests `src/services/auth-service.ts`
-```
-
-Scores depend on file contents. The structure and labels are stable.
-
-## Development setup
+## Install
 
 ```bash
-git clone <repository-url>
-cd archpilot
+npm install --global archpilot
+archpilot --version
+archpilot doctor
+```
+
+From a source checkout:
+
+```bash
+npm ci
+npm run build
+npm link
+archpilot --version
+```
+
+Requirements: Node.js 20 or newer. Node.js 22.12 or newer is recommended.
+Git is optional; when present, ArchPilot uses it for root detection, recent
+changes, and change checks.
+
+## Development
+
+```bash
 npm ci
 npm run typecheck
 npm run lint
 npm run format:check
+npm run check:names
 npm test
 npm run build
+npm run check:package
+npm run verify:package
+npm run evals
+npm run bench
 ```
 
 Development commands:
@@ -620,86 +659,36 @@ npm run test:watch     Run Vitest in watch mode
 npm run check:names    Reject the old product-name spelling
 npm run check:package  Inspect npm pack contents
 npm run verify:package Build, pack, install in a clean project, and run the CLI
+npm run evals          Run the fixture evaluation harness
+npm run bench          Run small, medium, and large performance benchmarks
 ```
 
-## Testing
-
-Unit tests cover configuration, validation, root detection, ignore patterns,
-language and manifest detection, test-file detection, slug generation, secret
-redaction, ranking, confidence selection, report generation, naming, and exit
-codes.
-
-Integration tests create temporary repositories for:
-
-- The full TypeScript workflow.
-- A Python workflow with FastAPI and Pytest.
-- An unsupported-language repository.
-- An empty repository.
-- A malformed configuration.
-- Ignored directories and sensitive files.
-- Existing and generated `AGENTS.md` files.
-- An unusual repository layout that triggers the include fallback.
-- A realistic demo repository with routes, services, models, tests, and tasks.
-
-SQLite tests use `openIndex` for shared behavior. Backend-specific tests skip
-only the backend that is genuinely unavailable. There are also tests for
-fallback behavior, missing directories, malformed databases, and the
-unavailable-backend error.
-
-The package validation script installs the packed tarball into a clean temporary
-project and runs:
-
-```text
-archpilot --version
-archpilot --help
-archpilot init
-archpilot analyze
-archpilot context "Add a feature"
-archpilot verify
-archpilot doctor
-```
-
-## CI and packaging
-
-GitHub Actions is configured at `.github/workflows/ci.yml`. It runs typecheck,
-lint, format check, naming check, tests, build, package inspection, and package
-content validation on Node.js 20 and 22 for Ubuntu and Windows. A separate job
-installs the packed tarball in a clean project.
-
-CI must pass before a release. Node.js 20 and 22 are in the matrix; do not treat
-other Node.js versions as verified until CI covers them.
-
-The npm package contains only:
-
-```text
-dist/
-README.md
-LICENSE
-package.json
-```
-
-Tests, fixtures, examples, local databases, `.env` files, source files,
-development configuration, and `node_modules` are excluded by the `files` field
-and checked by `npm run check:package`.
+CI runs typecheck, lint, format check, naming check, tests, build, evaluation
+harness, package inspection, and package validation on Node.js 20 and 22 for
+Ubuntu and Windows. A separate job installs the packed tarball in a clean
+project.
 
 ## Release
 
-Version 0.1.0 is the current release candidate.
+Version 0.2.0 is the current release candidate. Do not publish until every item
+in [RELEASE.md](RELEASE.md) passes.
 
 ```bash
-npm version patch
 npm run typecheck
 npm run lint
 npm run format:check
+npm run check:names
 npm test
 npm run build
+npm run check:package
+npm run verify:package
+npm run evals
 npm pack --dry-run
-npm publish
 ```
 
-Do not run `npm publish` until every item in [RELEASE.md](RELEASE.md) passes.
-The package name was unclaimed on the public npm registry on 2026-12-14.
-Recheck `npm view archpilot` before publishing.
+Do not run `npm publish` until the release checklist passes. The package name
+was unclaimed on the public npm registry on 2026-12-14. Recheck
+`npm view archpilot` before publishing.
 
 ## Known limitations
 
@@ -714,20 +703,35 @@ Recheck `npm view archpilot` before publishing.
 - Provider adapters exist, but no command sends repository data to a provider.
 - Node.js 20 requires the native `better-sqlite3` binding on Linux. Windows with
   Node.js 20 is not tested because it needs a C++ build toolchain.
-- Node.js 20 is end-of-life. Node.js 22.12 or newer is recommended.
 - Reports are static snapshots. Run `archpilot analyze` again after large
   changes.
 - Git-based checks are skipped when Git is unavailable.
-- The CI workflow is configured for Windows and Linux. Run it before release.
-  Other platforms are not verified.
+- The evaluation fixture is small and synthetic. It does not represent every
+  repository layout.
+- Performance numbers come from one machine and one generated workload.
+- The CI workflow is configured for Windows and Linux. Other platforms are not
+  verified.
+
+## What still needs real users
+
+The following claims are not proven by this repository:
+
+- that ArchPilot reduces agent exploration time in real repositories;
+- that it reduces wrong-file edits or duplicated code;
+- that it improves test coverage;
+- that developers save time or run it repeatedly;
+- that users would be disappointed if it disappeared.
+
+The evaluation harness and local feedback commands exist to measure these
+questions. They do not answer them by themselves. Real-user evidence is still
+required before ArchPilot should be described as a proven must-have.
 
 ## Contributing
 
 1. Open an issue that describes the repository pattern or failure.
 2. Add a focused test or fixture.
 3. Keep detection deterministic and explain new heuristics in the code.
-4. Run `npm run typecheck`, `npm run lint`, `npm run format:check`, and
-   `npm test`.
+4. Run the release checks above.
 5. Keep generated output stable so it can be snapshot-tested.
 6. Do not add a required cloud service or an autonomous code-editing feature.
 

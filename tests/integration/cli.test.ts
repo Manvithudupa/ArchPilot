@@ -31,7 +31,7 @@ function runCliResult(args: string[], cwd: string) {
 describe("CLI", () => {
   it("prints the version and help", () => {
     const version = runCli(["--version"], projectRoot);
-    expect(version.trim()).toBe("0.1.0");
+    expect(version.trim()).toBe("0.2.0");
 
     const help = runCli(["--help"], projectRoot);
     expect(help).toContain("archpilot");
@@ -44,7 +44,17 @@ describe("CLI", () => {
   });
 
   it("documents common options and exit codes for every command", () => {
-    for (const command of ["init", "analyze", "context", "plan", "verify", "doctor"]) {
+    for (const command of [
+      "init",
+      "analyze",
+      "context",
+      "plan",
+      "verify",
+      "doctor",
+      "readiness",
+      "context-diff",
+      "feedback",
+    ]) {
       const help = runCli([command, "--help"], projectRoot);
       expect(help, command).toContain("--json");
       expect(help, command).toContain("--no-color");
@@ -54,6 +64,9 @@ describe("CLI", () => {
     }
     expect(runCli(["analyze", "--help"], projectRoot)).toContain("--write-agents");
     expect(runCli(["context", "--help"], projectRoot)).toContain("--include-low-confidence");
+    expect(runCli(["context", "--help"], projectRoot)).toContain("--show-excluded");
+    expect(runCli(["context", "--help"], projectRoot)).toContain("--explain");
+    expect(runCli(["context", "--help"], projectRoot)).toContain("--no-feedback");
     expect(runCli(["verify", "--help"], projectRoot)).toContain("1  one or more error findings");
   }, 30_000);
 
@@ -107,6 +120,81 @@ describe("CLI", () => {
     const root = createTempRepo();
     const output = runCli(["init", "--no-color"], root);
     expect(output).not.toContain("\u001b[");
+  });
+
+  it("runs context, readiness, diff, and feedback with structured output", () => {
+    const root = createTempRepo({
+      "package.json": JSON.stringify({
+        name: "workflow-demo",
+        scripts: { test: "vitest run" },
+        dependencies: { express: "^4.19.0" },
+        devDependencies: { vitest: "^2.0.0" },
+      }),
+      "src/services/auth-service.ts":
+        "export async function startOAuthLogin(provider: string) { return { provider }; }\n",
+      "src/routes/auth.ts":
+        'import { startOAuthLogin } from "../services/auth-service";\nexport const authRoute = () => startOAuthLogin("github");\n',
+      "tests/auth-service.test.ts":
+        'import { startOAuthLogin } from "../src/services/auth-service";\nexport const testValue = startOAuthLogin;\n',
+    });
+    runCli(["init", "--json"], root);
+    runCli(["analyze", "--json"], root);
+
+    const context = JSON.parse(
+      runCli(["context", "Add OAuth login", "--json", "--show-excluded"], root),
+    ) as {
+      interpretation: { action: string };
+      likelyDomain: { id: string } | null;
+      readFirstFiles: { path: string }[];
+      budget: { maxFiles: number };
+      outputPath: string;
+    };
+    expect(context.interpretation.action).toBe("add");
+    expect(context.likelyDomain?.id).toBe("authentication");
+    expect(context.readFirstFiles.map((file) => file.path)).toContain(
+      "src/services/auth-service.ts",
+    );
+    expect(context.budget.maxFiles).toBe(12);
+    expect(existsSync(join(root, context.outputPath))).toBe(true);
+
+    const readiness = JSON.parse(runCli(["readiness", "Add OAuth login", "--json"], root)) as {
+      score: number;
+      likelyFiles: unknown[];
+    };
+    expect(readiness.score).toBeGreaterThan(0);
+    expect(readiness.likelyFiles.length).toBeGreaterThan(0);
+
+    const diff = JSON.parse(runCli(["context-diff", "Add OAuth login", "--json"], root)) as {
+      added: string[];
+      removed: string[];
+    };
+    expect(diff.added).toEqual([]);
+    expect(diff.removed).toEqual([]);
+
+    const feedback = JSON.parse(runCli(["feedback", "helpful", "--json"], root)) as {
+      action: string;
+    };
+    expect(feedback.action).toBe("recorded");
+    const exported = JSON.parse(runCli(["feedback", "export", "--json"], root)) as {
+      action: string;
+      events: number;
+    };
+    expect(exported.action).toBe("exported");
+    expect(exported.events).toBe(1);
+  }, 30_000);
+
+  it("returns exit code 2 for context-diff without a snapshot", () => {
+    const root = createTempRepo({
+      "package.json": JSON.stringify({ name: "no-snapshot", scripts: { test: "vitest run" } }),
+      "src/index.ts": "export const value = 1;\n",
+    });
+    runCli(["init", "--json"], root);
+    runCli(["analyze", "--json"], root);
+    const result = runCliResult(["context-diff", "Add OAuth login", "--json"], root);
+    expect(result.status).toBe(2);
+    const payload = JSON.parse(result.stdout) as { ok: boolean; error: { exitCode: number } };
+    expect(payload.ok).toBe(false);
+    expect(payload.error.exitCode).toBe(2);
   });
 
   it("accepts --json after and before subcommands", () => {

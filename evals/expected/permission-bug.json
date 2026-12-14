@@ -1,0 +1,20 @@
+{
+  "expectedAction": "fix",
+  "expectedDomain": "authentication",
+  "expectedReadFirst": [
+    "src/lib/permissions.ts",
+    "src/services/user-service.ts",
+    "src/routes/users.ts"
+  ],
+  "acceptableAdditional": ["src/models/user.ts"],
+  "forbiddenStrong": [
+    "src/services/auth-service.ts",
+    "src/services/payment-service.ts",
+    "src/services/reporting-service.ts",
+    "src/lib/csv-export.ts"
+  ],
+  "expectedTests": ["tests/permissions.test.ts", "tests/user-service.test.ts"],
+  "expectedRisks": ["Authentication and permissions"],
+  "confidenceRange": ["medium", "high"],
+  "maxFiles": 12
+}

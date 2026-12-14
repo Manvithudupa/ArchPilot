@@ -1,0 +1,16 @@
+{
+  "expectedAction": "add",
+  "expectedDomain": "authentication",
+  "expectedReadFirst": ["src/services/auth-service.ts", "src/routes/auth.ts"],
+  "acceptableAdditional": ["src/models/user.ts"],
+  "forbiddenStrong": [
+    "src/services/payment-service.ts",
+    "src/services/reporting-service.ts",
+    "src/lib/csv-export.ts",
+    "migrations/001_create_users.sql"
+  ],
+  "expectedTests": ["tests/auth-service.test.ts"],
+  "expectedRisks": ["Authentication and permissions"],
+  "confidenceRange": ["medium", "high"],
+  "maxFiles": 12
+}

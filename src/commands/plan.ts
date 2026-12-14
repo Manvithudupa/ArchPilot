@@ -15,8 +15,8 @@ import {
   buildImplementationSequence,
   buildReusePatterns,
   selectRiskAreas,
-  type ContextFileResult,
-} from "./context.js";
+} from "../context/signals.js";
+import { toContextFile, type ContextFileResult } from "../context/analysis.js";
 import {
   openProject,
   parsePositiveInteger,
@@ -52,18 +52,6 @@ export interface PlanResult {
   riskAreas: string[];
   maxFiles: number;
   sourceFilesModified: false;
-}
-
-function toFileResult(entry: RankedFile): ContextFileResult {
-  return {
-    path: entry.file.relPath,
-    role: entry.file.role,
-    score: Math.round(entry.score * 100) / 100,
-    confidence: entry.confidence,
-    relation: entry.relation,
-    reasons: entry.reasons,
-    evidence: entry.evidence,
-  };
 }
 
 function findReviewFiles(
@@ -194,8 +182,8 @@ export function runPlan(options: PlanOptions): PlanResult {
       task: safeTask,
       outputPath,
       intent: terms.intent,
-      likelyFiles: likelyFiles.map(toFileResult),
-      possibleFiles: selection.possibleFiles.map(toFileResult),
+      likelyFiles: likelyFiles.map(toContextFile),
+      possibleFiles: selection.possibleFiles.map(toContextFile),
       noStrongMatches: selection.noStrongMatches,
       minRelevanceScore: minScore,
       reviewFiles,

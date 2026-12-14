@@ -166,6 +166,54 @@ export type Confidence = "high" | "medium" | "low";
 
 export type Relation = "direct" | "indirect";
 
+export type TaskAction =
+  "add" | "modify" | "refactor" | "fix" | "remove" | "migrate" | "test" | "document";
+
+export type TaskArtifact =
+  | "route"
+  | "service"
+  | "model"
+  | "component"
+  | "middleware"
+  | "migration"
+  | "test"
+  | "config"
+  | "documentation"
+  | "provider"
+  | "helper";
+
+export interface TaskConstraint {
+  text: string;
+  kind: "preserve-api" | "compatibility" | "add-tests" | "other";
+}
+
+export interface TaskInterpretation {
+  raw: string;
+  action: TaskAction;
+  domains: string[];
+  domainLabels: string[];
+  concepts: string[];
+  technicalTerms: string[];
+  artifacts: TaskArtifact[];
+  constraints: TaskConstraint[];
+  confidence: Confidence;
+  ambiguity: string[];
+}
+
+export interface DomainEvidence {
+  path: string;
+  reason: string;
+}
+
+export interface DomainCluster {
+  id: string;
+  label: string;
+  confidence: Confidence;
+  score: number;
+  files: string[];
+  evidence: DomainEvidence[];
+}
+
 export interface RankedFile {
   file: FileRecord;
   score: number;
@@ -173,6 +221,12 @@ export interface RankedFile {
   evidence: string[];
   confidence: Confidence;
   relation: Relation;
+  matchedTerms: string[];
+  specificEvidence: boolean;
+  domain: string | null;
+  relatedTests: string[];
+  resolvedImports: string[];
+  importedBy: string[];
 }
 
 export interface AgentRuleFile {

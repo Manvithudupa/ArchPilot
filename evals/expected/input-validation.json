@@ -1,0 +1,15 @@
+{
+  "expectedAction": "add",
+  "expectedDomain": "validation",
+  "expectedReadFirst": ["src/middleware/validate-request.ts", "src/routes/invitations.ts"],
+  "acceptableAdditional": ["src/routes/users.ts"],
+  "forbiddenStrong": [
+    "src/services/payment-service.ts",
+    "src/services/reporting-service.ts",
+    "src/lib/csv-export.ts"
+  ],
+  "expectedTests": ["tests/validate-request.test.ts"],
+  "expectedRisks": [],
+  "confidenceRange": ["medium", "high"],
+  "maxFiles": 12
+}

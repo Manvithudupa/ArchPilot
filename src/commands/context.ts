@@ -1,30 +1,26 @@
 import { join } from "node:path";
 import { CliError } from "../errors.js";
 import { createLogger, printJson } from "../output/logger.js";
-import { findRelatedTests, importMatchesTarget, rankFiles } from "../ranking/rank.js";
-import { selectRelevantFiles } from "../ranking/select.js";
-import { tokenizeTask } from "../ranking/tokenize.js";
 import { buildContextMarkdown } from "../reports/context.js";
-import { readAgentRules } from "../rules/agentFiles.js";
 import { redactText } from "../security/redact.js";
-import type {
-  Confidence,
-  FileRecord,
-  ProjectSummary,
-  RankedFile,
-  Relation,
-  RiskArea,
-} from "../types.js";
+import type { Confidence, TaskInterpretation } from "../types.js";
 import { slugify } from "../utils/slug.js";
 import { toPosixPath, uniqueSorted } from "../utils/text.js";
-import { archpilotPaths } from "../config/config.js";
+import {
+  buildSnapshot,
+  buildTaskContext,
+  contextSlugFile,
+  toContextFile,
+  type ContextFileResult,
+} from "../context/analysis.js";
 import {
   openProject,
   parsePositiveInteger,
-  selectProtectedFiles,
-  verificationCommands,
   writeGeneratedFile,
+  type OpenedProject,
 } from "./shared.js";
+
+export type { ContextFileResult } from "../context/analysis.js";
 
 export interface ContextOptions {
   cwd: string;
@@ -32,153 +28,45 @@ export interface ContextOptions {
   maxFiles?: string;
   stdout?: boolean;
   includeLowConfidence?: boolean;
+  showExcluded?: boolean;
+  explain?: boolean;
+  noFeedback?: boolean;
   json?: boolean;
   color?: boolean;
   verbose?: boolean;
   quiet?: boolean;
 }
 
-export interface ContextFileResult {
-  path: string;
-  role: string;
-  score: number;
-  confidence: Confidence;
-  relation: Relation;
-  reasons: string[];
-  evidence: string[];
-}
-
 export interface ContextResult {
   ok: true;
   task: string;
   outputPath: string | null;
+  snapshotPath: string | null;
+  interpretation: TaskInterpretation;
+  likelyDomain: {
+    id: string;
+    label: string;
+    confidence: Confidence;
+    evidence: { path: string; reason: string }[];
+  } | null;
   relevantFiles: ContextFileResult[];
+  readFirstFiles: ContextFileResult[];
+  reviewFiles: ContextFileResult[];
   possibleFiles: ContextFileResult[];
+  unrelatedCount: number;
   noStrongMatches: boolean;
   minRelevanceScore: number;
   relatedTests: string[];
   riskAreas: string[];
   maxFiles: number;
+  budget: {
+    maxFiles: number;
+    selected: number;
+    review: number;
+    excludedLowConfidence: number;
+  };
   provider: string;
   note?: string;
-}
-
-export function selectRiskAreas(
-  summary: ProjectSummary,
-  terms: ReturnType<typeof tokenizeTask>,
-  selected: RankedFile[],
-): RiskArea[] {
-  const selectedPaths = new Set(selected.map((ranked) => ranked.file.relPath));
-  return summary.riskAreas.filter((area) => {
-    const labelTokens = new Set(
-      area.label
-        .toLowerCase()
-        .split(/[^a-z]+/)
-        .filter(Boolean),
-    );
-    const labelMatches = [...terms.tokens].some((token) => labelTokens.has(token));
-    const pathMatches = area.paths.some((path) => selectedPaths.has(path));
-    const importMatches = area.paths.some((path) =>
-      selected.some((entry) =>
-        entry.file.imports.some((specifier) => importMatchesTarget(specifier, path)),
-      ),
-    );
-    return labelMatches || pathMatches || importMatches;
-  });
-}
-
-export function buildReusePatterns(
-  summary: ProjectSummary,
-  files: FileRecord[],
-  terms: ReturnType<typeof tokenizeTask>,
-  mode: "context" | "plan" = "context",
-): string[] {
-  const patterns: string[] = [];
-  const rules = summary.conventions.rules.filter((rule) =>
-    /import|helper|validat|error|database|test|api/i.test(rule.text),
-  );
-  for (const rule of rules.slice(0, 3)) patterns.push(rule.text);
-
-  const shared = files
-    .filter((file) => /(?:^|\/)(?:lib|utils?|helpers?|shared)\//.test(file.relPath))
-    .filter((file) => file.exports.length > 0)
-    .sort((a, b) => {
-      const aMatch = [...terms.tokens].some((token) => a.relPath.toLowerCase().includes(token));
-      const bMatch = [...terms.tokens].some((token) => b.relPath.toLowerCase().includes(token));
-      return Number(bMatch) - Number(aMatch) || a.relPath.localeCompare(b.relPath);
-    })
-    .slice(0, 4);
-  for (const file of shared) {
-    patterns.push(
-      `Reuse ${file.exports
-        .slice(0, 3)
-        .map((symbol) => `\`${symbol}\``)
-        .join(", ")} from \`${file.relPath}\` if it fits the task.`,
-    );
-  }
-  if (mode === "context" && summary.entryPoints.length > 0) {
-    patterns.push(
-      `Start from the detected entry point \`${summary.entryPoints[0]}\` when you need to trace behavior.`,
-    );
-  }
-  return patterns;
-}
-
-export function buildImplementationSequence(
-  summary: ProjectSummary,
-  selected: RankedFile[],
-  mode: "context" | "plan" = "context",
-): string[] {
-  const testTool = summary.testFrameworks[0] ?? "the existing test setup";
-  if (selected.length === 0) {
-    return [
-      "No strongly relevant files were found for this task.",
-      "Inspect the repository structure and the possible files listed for review.",
-      "Describe the task with exact file names, symbols, or route names, then run the command again.",
-      `After you identify the files, add or update tests with ${testTool}.`,
-      "Run the verification commands and `archpilot verify`.",
-    ];
-  }
-  const first = selected[0]?.file.relPath;
-  const layer = summary.layers[0]?.name;
-  if (mode === "plan") {
-    return [
-      `Review the estimated affected files${first ? `, starting with \`${first}\`` : ""}.`,
-      "Confirm the task boundaries and identify reusable helpers before editing.",
-      layer
-        ? `Keep changes inside the detected ${layer} boundary where possible.`
-        : "Keep changes inside existing modules and avoid new layers.",
-      "Make the smallest code change that satisfies the task.",
-      `Add or update tests with ${testTool}.`,
-      "Run the verification commands and inspect the diff for unrelated changes.",
-    ];
-  }
-  return [
-    "Read the relevant files and repository rules listed above.",
-    "Check existing helpers, symbols, and tests before you add new code.",
-    `Make the smallest change that completes the task${first ? `, starting with \`${first}\`` : ""}.`,
-    summary.layers.length > 0
-      ? `Keep the change inside the detected layers: ${summary.layers
-          .slice(0, 3)
-          .map((entry) => entry.name)
-          .join(", ")}.`
-      : "Keep the change inside the existing modules.",
-    `Add or update tests with ${testTool}.`,
-    "Run the verification commands and `archpilot verify`.",
-    "Review high-risk areas and explain the impact of the change.",
-  ];
-}
-
-function toFileResult(entry: RankedFile): ContextFileResult {
-  return {
-    path: entry.file.relPath,
-    role: entry.file.role,
-    score: Math.round(entry.score * 100) / 100,
-    confidence: entry.confidence,
-    relation: entry.relation,
-    reasons: entry.reasons,
-    evidence: entry.evidence,
-  };
 }
 
 export function runContext(options: ContextOptions): ContextResult {
@@ -194,75 +82,66 @@ export function runContext(options: ContextOptions): ContextResult {
   const project = openProject(options.cwd);
   try {
     const maxFiles = requestedMax ?? project.config.output.maxContextFiles;
-    const minScore = project.config.ranking.minRelevanceScore;
-    const terms = tokenizeTask(task);
-    const ranked = rankFiles(project.files, terms, {
-      recentFiles: project.summary.git.recentFiles,
-      frameworks: project.summary.frameworks,
-      minRelevanceScore: minScore,
-    });
-    const selection = selectRelevantFiles(ranked, {
+    const analysis = buildTaskContext(project, task, {
       maxFiles,
-      minScore,
       includeLowConfidence: options.includeLowConfidence === true,
     });
-    const selected = selection.selected;
-    const related = findRelatedTests(
-      selected.map((entry) => entry.file),
-      project.files,
-      terms,
-      { recentFiles: project.summary.git.recentFiles },
-    );
-    const riskAreas = selectRiskAreas(project.summary, terms, selected);
-    const agentRules = readAgentRules(project.root, project.summary.existingAgentFiles);
-    const protectedFiles = selectProtectedFiles(project.summary, project.files);
-    const verification = verificationCommands(project.summary);
-    const reusePatterns = buildReusePatterns(project.summary, project.files, terms);
-    const sequence = buildImplementationSequence(project.summary, selected);
-
     const markdown = buildContextMarkdown({
-      task,
-      summary: project.summary,
-      selected,
-      possibleFiles: selection.possibleFiles,
-      noStrongMatches: selection.noStrongMatches,
-      minRelevanceScore: minScore,
-      relatedTests: related.files.map((file) => ({
-        path: file.relPath,
-        reason: related.reasons.get(file.relPath) ?? "related test",
-      })),
-      rules: project.summary.conventions.rules,
-      agentRules,
-      reusePatterns,
-      riskAreas,
-      protectedFiles,
-      verification,
-      sequence,
-      note: selection.note,
+      analysis,
+      showExcluded: options.showExcluded === true,
+      explain: options.explain === true,
+      ...(analysis.selection.note ? { note: analysis.selection.note } : {}),
     });
 
     const slug = slugify(task);
     const outputPath = options.stdout
       ? null
-      : toPosixPath(join(".archpilot", "generated", `${slug}.md`));
-    if (!options.stdout) {
-      writeGeneratedFile(join(project.root, outputPath as string), markdown);
+      : toPosixPath(join(".archpilot", "generated", `context-${slug}.md`));
+    const snapshotPath = options.stdout
+      ? null
+      : toPosixPath(join(".archpilot", "generated", `context-${slug}.json`));
+    if (!options.stdout && outputPath && snapshotPath) {
+      writeGeneratedFile(join(project.root, outputPath), markdown);
+      writeGeneratedFile(
+        join(project.root, snapshotPath),
+        `${JSON.stringify(buildSnapshot(analysis), null, 2)}\n`,
+      );
     }
 
     const safeTask = redactText(task);
+    const relatedTests = analysis.relatedTests.map((entry) => entry.path);
     const result: ContextResult = {
       ok: true,
       task: safeTask,
       outputPath,
-      relevantFiles: selected.map(toFileResult),
-      possibleFiles: selection.possibleFiles.map(toFileResult),
-      noStrongMatches: selection.noStrongMatches,
-      minRelevanceScore: minScore,
-      relatedTests: related.files.map((file) => file.relPath),
-      riskAreas: riskAreas.map((area) => area.label),
+      snapshotPath,
+      interpretation: analysis.interpretation,
+      likelyDomain: analysis.likelyDomain
+        ? {
+            id: analysis.likelyDomain.id,
+            label: analysis.likelyDomain.label,
+            confidence: analysis.likelyDomain.confidence,
+            evidence: analysis.likelyDomain.evidence,
+          }
+        : null,
+      relevantFiles: analysis.selection.selected.map(toContextFile),
+      readFirstFiles: analysis.selection.readFirst.map(toContextFile),
+      reviewFiles: analysis.selection.possibleFiles.map(toContextFile),
+      possibleFiles: analysis.selection.possibleFiles.map(toContextFile),
+      unrelatedCount: analysis.selection.unrelated.length,
+      noStrongMatches: analysis.selection.noStrongMatches,
+      minRelevanceScore: project.config.ranking.minRelevanceScore,
+      relatedTests,
+      riskAreas: analysis.riskAreas.map((area) => area.label),
       maxFiles,
+      budget: {
+        maxFiles,
+        selected: analysis.selection.selected.length,
+        review: analysis.selection.possibleFiles.length,
+        excludedLowConfidence: analysis.selection.excludedLowConfidence,
+      },
       provider: project.config.provider.name,
-      ...(selection.note ? { note: redactText(selection.note) } : {}),
+      ...(analysis.selection.note ? { note: redactText(analysis.selection.note) } : {}),
     };
 
     if (options.json) {
@@ -274,32 +153,52 @@ export function runContext(options: ContextOptions): ContextResult {
       return result;
     }
 
+    const domainLabel =
+      analysis.likelyDomain?.label ?? analysis.interpretation.domainLabels[0] ?? "not established";
+    const domainConfidence = analysis.likelyDomain?.confidence ?? "low";
+    const counts = { high: 0, medium: 0, low: 0 };
+    for (const entry of analysis.selection.readFirst) counts[entry.confidence] += 1;
+    const contextConfidence = counts.high > 0 ? "high" : counts.medium > 0 ? "medium" : "low";
+
     logger.success(
-      selection.noStrongMatches
+      analysis.selection.noStrongMatches
         ? "No strongly relevant files were found."
         : "Task context generated.",
     );
     logger.info("");
-    logger.info(`Task: ${safeTask}`);
-    if (selected.length > 0) {
-      const counts = { high: 0, medium: 0, low: 0 };
-      for (const entry of selected) counts[entry.confidence] += 1;
-      logger.info(
-        `Relevant files: ${selected.length} (high ${counts.high}, medium ${counts.medium}, low ${counts.low})`,
-      );
-    } else {
-      logger.info("Relevant files: 0");
-      logger.info(`Possible files for review: ${selection.possibleFiles.length} (low confidence)`);
-    }
-    logger.info(`Related tests: ${related.files.length}`);
     logger.info(
-      `Risk areas: ${riskAreas.length > 0 ? riskAreas.map((area) => area.label).join(", ") : "none detected"}`,
+      `Task understood as: ${analysis.interpretation.action} ${analysis.interpretation.domainLabels[0]?.toLowerCase() ?? "repository change"}`,
     );
-    logger.info(`Minimum relevance score: ${minScore}`);
-    logger.info(`Provider: ${project.config.provider.name} (local only)`);
+    logger.info(`Likely domain: ${domainLabel} (${domainConfidence})`);
+    logger.info(`Read first: ${analysis.selection.readFirst.length} files`);
+    logger.info(`Review: ${analysis.selection.possibleFiles.length} files`);
+    logger.info(`Confidence: ${contextConfidence}`);
+    logger.info(`Related tests: ${relatedTests.length}`);
+    logger.info(
+      `Risk areas: ${analysis.riskAreas.length > 0 ? analysis.riskAreas.map((area) => area.label).join(", ") : "none detected"}`,
+    );
+    logger.info(
+      `Budget: ${maxFiles} files; excluded low confidence: ${analysis.selection.excludedLowConfidence}`,
+    );
+    if (options.verbose) {
+      logger.debug(
+        `Minimum score: ${project.config.ranking.minRelevanceScore}; domains: ${analysis.clusters.length}; provider: ${project.config.provider.name}`,
+      );
+    }
     logger.info("");
     logger.info(`Written to: ${outputPath}`);
-    if (selection.note) logger.warn(`Note: ${selection.note}`);
+    if (analysis.selection.note) logger.warn(`Note: ${analysis.selection.note}`);
+    const canPrompt =
+      project.config.feedback.enabled &&
+      options.noFeedback !== true &&
+      process.stdin.isTTY === true &&
+      process.stdout.isTTY === true;
+    if (canPrompt) {
+      logger.info(
+        "Feedback: archpilot feedback helpful | not-helpful | wrong-files | missing-files",
+      );
+      logger.info("Disable this prompt with --no-feedback or feedback.enabled=false.");
+    }
     return result;
   } finally {
     project.index.close();
@@ -307,9 +206,19 @@ export function runContext(options: ContextOptions): ContextResult {
 }
 
 export function projectOutputRoot(root: string): string {
-  return archpilotPaths(root).generatedDir;
+  return join(root, ".archpilot", "generated");
 }
 
 export function uniqueStrings(values: string[]): string[] {
   return uniqueSorted(values);
 }
+
+export function contextPathsForTask(root: string, task: string) {
+  const slug = slugify(task);
+  return {
+    markdown: contextSlugFile(root, slug, "md"),
+    snapshot: contextSlugFile(root, slug, "json"),
+  };
+}
+
+export type { OpenedProject };

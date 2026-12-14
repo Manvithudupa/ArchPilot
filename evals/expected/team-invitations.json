@@ -1,0 +1,15 @@
+{
+  "expectedAction": "add",
+  "expectedDomain": "invitations",
+  "expectedReadFirst": ["src/services/invitation-service.ts", "src/routes/invitations.ts"],
+  "acceptableAdditional": ["src/lib/email.ts", "src/middleware/validate-request.ts"],
+  "forbiddenStrong": [
+    "src/services/payment-service.ts",
+    "src/services/reporting-service.ts",
+    "src/lib/csv-export.ts"
+  ],
+  "expectedTests": ["tests/invitation-service.test.ts"],
+  "expectedRisks": ["Email and notifications"],
+  "confidenceRange": ["medium", "high"],
+  "maxFiles": 12
+}

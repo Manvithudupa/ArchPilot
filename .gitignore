@@ -4,6 +4,9 @@ coverage/
 *.log
 .env
 .archpilot/
+.baseline-worktree/
+evals/results/
+benchmarks/results/
 .smoke-local/
 *.tgz
 .DS_Store
