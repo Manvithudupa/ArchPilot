@@ -45,7 +45,12 @@ mkdirSync(project, { recursive: true });
 try {
   mustRun(npm, ["run", "build"], root);
   const packOutput = mustRun(npm, ["pack", "--json", "--pack-destination", packDir], root);
-  const rawPack = JSON.parse(packOutput.slice(packOutput.indexOf("{")));
+  const jsonStart = packOutput.search(/[[{]/);
+  const jsonEnd = Math.max(packOutput.lastIndexOf("}"), packOutput.lastIndexOf("]"));
+  if (jsonStart < 0 || jsonEnd < jsonStart) {
+    throw new Error(`npm pack did not return JSON:\n${packOutput}`);
+  }
+  const rawPack = JSON.parse(packOutput.slice(jsonStart, jsonEnd + 1));
   const pack = Array.isArray(rawPack)
     ? rawPack[0]
     : Array.isArray(rawPack?.files)
