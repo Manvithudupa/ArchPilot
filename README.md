@@ -45,9 +45,14 @@ The main question ArchPilot answers:
 - SQLite is required for the local index. See
   [SQLite behavior](#sqlite-behavior).
 
-The CI workflow targets Node.js 20 and 22 on Ubuntu and Windows. Node.js 20 has
-no built-in SQLite fallback and needs the native `better-sqlite3` binding.
-Node.js 22.5 and newer can use the built-in `node:sqlite` module instead.
+CI runs Node.js 20 on Ubuntu and Node.js 22 on Ubuntu and Windows. Node.js 20
+has no built-in SQLite fallback and needs the native `better-sqlite3` binding.
+Windows with Node.js 20 is not covered: `better-sqlite3` has no prebuilt binary
+for that combination, so it needs a full C++ build toolchain.
+
+Node.js 20 is end-of-life. Use Node.js 22.12 or newer unless you must support
+older systems. Node.js 22.5 and newer can use the built-in `node:sqlite` module
+instead of the native binding.
 
 ## Install
 
@@ -707,7 +712,9 @@ Recheck `npm view archpilot` before publishing.
 - The index stores metadata, imports, exports, symbols, flags, and a short
   redacted excerpt, not full file contents.
 - Provider adapters exist, but no command sends repository data to a provider.
-- Node.js 20 requires the native `better-sqlite3` binding.
+- Node.js 20 requires the native `better-sqlite3` binding on Linux. Windows with
+  Node.js 20 is not tested because it needs a C++ build toolchain.
+- Node.js 20 is end-of-life. Node.js 22.12 or newer is recommended.
 - Reports are static snapshots. Run `archpilot analyze` again after large
   changes.
 - Git-based checks are skipped when Git is unavailable.
